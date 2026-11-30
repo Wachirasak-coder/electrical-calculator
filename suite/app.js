@@ -1,0 +1,281 @@
+import {EDITION, cableSizing, breakerSizing, voltageDrop, grounding, motorCircuit, powerFactor} from "./core.js";
+
+const tools = [
+  {id:"cable",title:"ขนาดสายไฟ",summary:"เลือกหน้าตัดจากพิกัดกระแสหลังปรับอุณหภูมิและการรวมกลุ่ม"},
+  {id:"breaker",title:"เบรกเกอร์",summary:"ตรวจ Ib ≤ In ≤ Iz และพิกัดตัดกระแส"},
+  {id:"voltage",title:"แรงดันตก",summary:"คำนวณจาก R ที่อุณหภูมิใช้งาน, X และ PF"},
+  {id:"grounding",title:"สายดินและหลักดิน",summary:"ตรวจสายดินของบริภัณฑ์และสายต่อหลักดิน"},
+  {id:"motor",title:"วงจรมอเตอร์",summary:"คำนวณ FLC, สายป้อน, โอเวอร์โหลด และค่าขั้นต้นของการป้องกัน"},
+  {id:"pf",title:"ปรับปรุงเพาเวอร์แฟกเตอร์",summary:"เลือก kvar และจำนวนสเต็ปพร้อมสายป้อน"},
+];
+const app = document.querySelector("#app");
+const number = (value, digits=2) => Number(value).toLocaleString("th-TH", {maximumFractionDigits:digits});
+const escapeHtml = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+const field = (name,label,value,step="any") => `<label><span>${label}</span><input type="number" name="${name}" value="${value}" step="${step}" required></label>`;
+const select = (name,label,options,selected) => `<label><span>${label}</span><select name="${name}">${options.map(([value,text]) => `<option value="${escapeHtml(value)}" ${String(value)===String(selected)?"selected":""}>${escapeHtml(text)}</option>`).join("")}</select></label>`;
+const check = (name,label) => `<label class="check"><input type="checkbox" name="${name}"><span>${label}</span></label>`;
+const sizes = [];
+let data;
+let latest = null;
+
+const phase = (value=3) => select("phase","ระบบ",[[1,"1 เฟส"],[3,"3 เฟส"]],value);
+const commonCable = () => [
+  select("type","ชนิดสาย",data.cable_types.filter(row=>row.material==="copper" && row.vd_ok).map(row=>[row.name,row.name]),"IEC 01 (THW)"),
+  select("group","กลุ่มติดตั้ง",data.groups.map(row=>[row.id,`${row.id} · ${row.title}`]),"G2"),
+  select("cores","จำนวนแกน",[["singleCore","แกนเดี่ยว"],["multiCore","หลายแกน"]],"singleCore"),
+  field("temperature","อุณหภูมิแวดล้อม (°C)",40),
+  field("circuits","วงจรที่ติดตั้งร่วมกัน",1,1),
+].join("");
+
+function formFields(id) {
+  if (id==="cable") return phase()+field("current","กระแสออกแบบ Ib (A)",100)+commonCable()+
+    check("checkDrop","ตรวจแรงดันตกพร้อมเลือกขนาดสาย")+
+    field("voltage","แรงดัน (V)",400)+field("length","ความยาวทางเดียว (m)",50)+
+    field("pf","เพาเวอร์แฟกเตอร์",0.85)+field("limit","ขีดจำกัดแรงดันตก (%)",5);
+  if (id==="breaker") return field("ib","กระแสออกแบบ Ib (A)",100)+field("iz","พิกัดกระแสสาย Iz (A)",117)+
+    field("size","หน้าตัดสายทองแดง (mm²)",50)+
+    select("circuit","ประเภทวงจร",[["branch","วงจรย่อย"],["feeder","สายป้อน"],["multioutlet","วงจรหลายเต้ารับ"],["service","จุดรับไฟ"]],"branch")+
+    field("fault","กระแสลัดวงจรที่จุดติดตั้ง (kA)",6)+field("capacity","พิกัดตัดกระแส (kA)",10)+
+    select("utility","การไฟฟ้า",[["MEA","MEA"],["PEA","PEA"]],"MEA")+
+    select("meter","มิเตอร์",[["5(15)","5(15) A"],["15(45)","15(45) A"],["30(100)","30(100) A"],["50(150)","50(150) A"]],"30(100)");
+  if (id==="voltage") return phase()+field("voltage","แรงดัน (V)",400)+field("current","กระแส (A)",50)+
+    field("pf","เพาเวอร์แฟกเตอร์",0.85)+
+    select("material","ตัวนำ",[["copper","ทองแดง"],["aluminium","อะลูมิเนียม"]],"copper")+
+    select("size","หน้าตัดสาย (mm²)",sizes.map(size=>[size,`${size} mm²`]),16)+
+    field("length","ความยาวทางเดียว (m)",100)+field("temperature","อุณหภูมิตัวนำ (°C)",70)+
+    field("reactance","รีแอกแตนซ์ X (Ω/km)",0.08)+field("limit","ขีดจำกัด (%)",5);
+  if (id==="grounding") return field("rating","พิกัดเบรกเกอร์ (A)",100)+
+    field("circuitSize","ขนาดสายวงจร (mm²)",50)+field("serviceSize","ขนาดสายประธานต่อชุด (mm²)",240)+
+    field("sets","ชุดขนานต่อเฟส",1,1)+check("checkThermal","ตรวจความร้อนเมื่อเกิดกระแสผิดพร่อง")+
+    field("fault","กระแสผิดพร่อง (A)",10000)+field("time","เวลาตัด (s)",0.2)+field("k","ค่า k",115);
+  if (id==="motor") return field("power","กำลังขาออก (kW)",22)+field("voltage","แรงดัน 3 เฟส (V)",400)+
+    field("flc","FLC จากป้ายพิกัด (A), 0 เพื่อคำนวณ",0)+field("efficiency","ประสิทธิภาพ (0–1)",0.9)+
+    field("pf","เพาเวอร์แฟกเตอร์",0.85)+select("start","วิธีสตาร์ต",[["dol","DOL"],["star-delta","Star–Delta"]],"dol")+
+    field("overloadFactor","ตัวคูณตั้งโอเวอร์โหลด",1.25)+field("protectionFactor","ตัวคูณอุปกรณ์ป้องกันลัดวงจร",2.5)+commonCable();
+  return field("power","กำลังไฟฟ้า (kW)",100)+field("voltage","แรงดัน 3 เฟส (V)",400)+
+    field("before","PF เดิม",0.72)+field("target","PF เป้าหมาย",0.95)+field("step","ขนาดต่อสเต็ป (kvar)",50)+
+    select("type","ชนิดสาย",data.cable_types.filter(row=>row.material==="copper").map(row=>[row.name,row.name]),"IEC 01 (THW)")+
+    select("group","กลุ่มติดตั้ง",data.groups.map(row=>[row.id,`${row.id} · ${row.title}`]),"G2")+
+    select("cores","จำนวนแกน",[["singleCore","แกนเดี่ยว"],["multiCore","หลายแกน"]],"singleCore")+
+    field("temperature","อุณหภูมิแวดล้อม (°C)",40);
+}
+
+function row(label,value) { return `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`; }
+function table(rows) { return `<table class="facts"><tbody>${rows.map(([a,b])=>row(a,b)).join("")}</tbody></table>`; }
+
+function resultHtml(id,result) {
+  let answer, rows, extra="";
+  if (id==="cable") {
+    answer=`${number(result.size)} mm²`;
+    rows=[["Ib",`${number(result.current)} A`],["ตาราง",result.table],["It",`${number(result.it)} A`],
+      ["Ca",number(result.ca,3)],["Cg",number(result.cg,3)],["Iz = It × Ca × Cg",`${number(result.iz)} A`]];
+    if (result.drop) rows.push(["แรงดันตก",`${number(result.drop.percent)} % · ผ่าน`]);
+    const carry = new URLSearchParams({ib:result.current,iz:result.iz,size:result.size});
+    extra=`<a class="button" href="#breaker?${carry}">ส่งค่าไปเลือกเบรกเกอร์</a>`;
+  } else if (id==="breaker") {
+    answer=`${number(result.rating)} A`;
+    rows=[["Ib",`${number(result.ib)} A`],["In",`${number(result.rating)} A`],["Iz",`${number(result.iz)} A`],
+      ["พิกัดตัดกระแส",`${number(result.capacity)} kA ≥ ${number(result.fault)} kA`]];
+  } else if (id==="voltage") {
+    answer=`${number(result.percent)} %`;
+    rows=[["แรงดันตก",`${number(result.volts)} V`],["R20",`${number(result.resistance20,4)} Ω/km`],
+      [`R ที่ ${number(result.temperature)}°C`,`${number(result.resistance,4)} Ω/km`],["X",`${number(result.reactance,4)} Ω/km`],
+      ["ขีดจำกัด",`${number(result.limit)} %`],["สถานะ",result.pass?"ผ่าน":"เกินเกณฑ์"]];
+  } else if (id==="grounding") {
+    answer=`${number(result.equipmentSize)} mm²`;
+    rows=[["สายดินของบริภัณฑ์",`${number(result.equipmentSize)} mm²`],["สายต่อหลักดิน",`${number(result.electrodeSize)} mm²`],
+      ["ขนาดสายประธานเทียบตาราง",`${number(result.effectiveServiceSize)} mm²`]];
+    if (result.thermal) rows.push(["ขั้นต่ำจาก I√t/k",`${number(result.thermal.required)} mm² · ${result.thermal.pass?"ผ่าน":"ไม่ผ่าน"}`]);
+  } else if (id==="motor") {
+    answer=`${number(result.cable.size)} mm²`;
+    rows=[["FLC",`${number(result.flc)} A`],["กระแสเลือกสาย 1.25 × FLC",`${number(result.conductorCurrent)} A`],
+      ["Iz",`${number(result.cable.iz)} A`],["โอเวอร์โหลดตามตัวคูณ",`${number(result.relay)} A`],
+      ["เพดานอุปกรณ์ป้องกันตามตัวคูณ",`${number(result.maxShortCircuitDevice)} A`]];
+    if (result.starLeadCurrent) rows.push(["กระแสสายสตาร์–เดลตา",`${number(result.starLeadCurrent)} A`]);
+  } else {
+    answer=`${number(result.installed)} kvar`;
+    rows=[["Qc ที่คำนวณ",`${number(result.required)} kvar`],["จำนวนสเต็ป",`${result.steps}`],
+      ["PF หลังปรับ",`${number(result.actual,4)} ${result.leading?"นำ":"ตาม"}`],
+      ["กระแสออกแบบสาย 135%",`${number(result.designCurrent)} A`],
+      ["สายป้อน",result.cable?`${number(result.cable.size)} mm²`:"ไม่ต้องติดตั้ง"],
+      ["พิกัดสวิตช์ขั้นต้น",result.switchRating?`${number(result.switchRating)} A`:"ไม่มีพิกัดในชุดข้อมูล"]];
+  }
+  return `<p class="ok">คำนวณแล้ว</p><strong class="answer">${answer}</strong>${table(rows)}
+    <p class="source">ที่มา ${escapeHtml(result.source)}</p>${extra}`;
+}
+
+function pageHeading(title,description) { return `<h1>${title}</h1><p class="lede">${description}</p>`; }
+function cards() { return `<div class="grid">${tools.map(item=>`<a class="card" href="#${item.id}"><h3>${item.title}</h3><p>${item.summary}</p></a>`).join("")}</div>`; }
+function renderHome() {
+  app.innerHTML=`<section class="hero"><h1>คำนวณและตรวจสอบวงจรไฟฟ้า</h1>
+    <p>เลือกสาย เบรกเกอร์ และตรวจแรงดันตก พร้อมค่าปรับและหมายเลขตารางที่ใช้</p>
+    <a href="#calculators">เริ่มคำนวณ</a></section>
+    <div class="section-head"><h2>เครื่องคำนวณ</h2></div>${cards()}
+    <p class="notice">ชุดข้อมูลอ้างอิงที่ใช้คำนวณในหน้านี้เป็น ${EDITION} โปรดตรวจฉบับมาตรฐานที่โครงการกำหนด</p>`;
+}
+function renderCalculators() {
+  app.innerHTML=pageHeading("เครื่องคำนวณ","เลือกเครื่องมือจากชื่อไทยหรือคำอังกฤษ")+
+    '<div class="toolbar"><input id="search" type="search" placeholder="ค้นหาเครื่องมือ" aria-label="ค้นหาเครื่องมือ"></div><div id="cards"></div>';
+  const search=document.querySelector("#search");
+  const draw=()=>{const q=search.value.toLowerCase();document.querySelector("#cards").innerHTML=
+    `<div class="grid">${tools.filter(item=>(item.title+item.summary+item.id).toLowerCase().includes(q)).map(item=>
+      `<a class="card" href="#${item.id}"><h3>${item.title}</h3><p>${item.summary}</p></a>`).join("")}</div>`;};
+  search.addEventListener("input",draw);draw();
+}
+function renderCalculator(id) {
+  latest=null;
+  const tool=tools.find(item=>item.id===id);
+  app.innerHTML=`<div class="section-head"><a href="#calculators">← เครื่องคำนวณทั้งหมด</a></div>${pageHeading(tool.title,tool.summary)}
+    <div class="work"><section class="panel"><h2>ข้อมูลวงจร</h2><form id="calc-form">${formFields(id)}
+    <div class="actions"><button type="submit">คำนวณ</button><button class="secondary" type="reset">คืนค่าเริ่มต้น</button>
+      <button class="secondary" type="button" id="save" disabled>บันทึกในเครื่อง</button>
+      <button class="secondary" type="button" id="print" disabled>พิมพ์ / PDF</button></div></form></section>
+    <section class="panel result" aria-live="polite"><h2>ผลคำนวณ</h2><div id="result">กรอกข้อมูลแล้วกดคำนวณ</div></section></div>`;
+  const form=document.querySelector("#calc-form");
+  const params=new URLSearchParams(location.hash.split("?")[1]||"");
+  for (const key of ["ib","iz","size"]) if(params.has(key) && form.elements[key]) form.elements[key].value=params.get(key);
+  const output=document.querySelector("#result");
+  const save=document.querySelector("#save");
+  const print=document.querySelector("#print");
+  form.addEventListener("input",()=>{if(latest){latest=null;output.textContent="ข้อมูลเปลี่ยนแล้ว กดคำนวณใหม่";save.disabled=true;print.disabled=true;}});
+  form.addEventListener("reset",()=>{setTimeout(()=>{latest=null;output.textContent="กรอกข้อมูลแล้วกดคำนวณ";save.disabled=true;print.disabled=true;},0);});
+  form.addEventListener("submit",event=>{
+    event.preventDefault();
+    const input=Object.fromEntries(new FormData(form));
+    input.checkDrop=form.elements.checkDrop?.checked||false;
+    input.checkThermal=form.elements.checkThermal?.checked||false;
+    try {
+      const method={cable:cableSizing,breaker:breakerSizing,voltage:voltageDrop,
+        grounding,motor:motorCircuit,pf:powerFactor}[id];
+      const result=method(input,data);
+      latest={id,input,result,edition:EDITION,savedAt:new Date().toISOString()};
+      output.innerHTML=resultHtml(id,result);
+      save.disabled=false;print.disabled=false;
+    } catch(error) {
+      latest=null;output.innerHTML=`<p class="error">${escapeHtml(error.message)}</p>`;
+      save.disabled=true;print.disabled=true;
+    }
+  });
+  save.addEventListener("click",()=>{
+    if(!latest)return;
+    try {
+      const records=JSON.parse(localStorage.getItem("electrical-suite-records")||"[]");
+      records.unshift(latest);
+      localStorage.setItem("electrical-suite-records",JSON.stringify(records.slice(0,100)));
+      save.textContent="บันทึกแล้ว";
+    } catch { output.insertAdjacentHTML("beforeend",'<p class="error">บันทึกในเบราว์เซอร์ไม่สำเร็จ</p>'); }
+  });
+  print.addEventListener("click",()=>{if(latest)window.print();});
+}
+function renderSaved() {
+  let records=[];
+  try { records=JSON.parse(localStorage.getItem("electrical-suite-records")||"[]"); } catch {}
+  app.innerHTML=pageHeading("รายการที่บันทึก","ข้อมูลเก็บในเบราว์เซอร์เครื่องนี้")+
+    (records.length ? `<div class="grid">${records.map((record,index)=>`<button class="card saved" data-index="${index}">
+      <h3>${escapeHtml(tools.find(t=>t.id===record.id)?.title||record.id)}</h3>
+      <p>${escapeHtml(new Date(record.savedAt).toLocaleString("th-TH"))}</p></button>`).join("")}</div>`:"<p>ยังไม่มีรายการที่บันทึก</p>");
+  document.querySelectorAll(".saved").forEach(button=>button.addEventListener("click",()=>{
+    const record=records[Number(button.dataset.index)];
+    history.replaceState(null,"","#"+record.id);
+    renderCalculator(record.id);
+    const form=document.querySelector("#calc-form");
+    for(const [name,value] of Object.entries(record.input)){
+      if(!form.elements[name])continue;
+      if(form.elements[name].type==="checkbox")form.elements[name].checked=Boolean(value);
+      else form.elements[name].value=value;
+    }
+    form.requestSubmit();
+  }));
+}
+const dataPages=[
+  ["cable-types","ชนิดสาย","cable_types",["name","spec","insulation"]],
+  ["ampacity","พิกัดกระแสสาย","ampacity",["table","group","spec","cores","phase","size","iz"]],
+  ["factors","ตัวคูณปรับค่า","ca_air",["tmin","tmax","pvc70","xlpe90"]],
+  ["resistance","ความต้านทานตัวนำ","rx",["material","size","r20","r70","r90","x"]],
+  ["breaker-ratings","พิกัดเบรกเกอร์","breakers",["value"]],
+  ["service","ข้อจำกัดมิเตอร์ MEA/PEA",null,[]],
+  ["earthing","สายดิน","pe_breaker",["breakerRating","earthingSize"]],
+  ["motor-protection","การป้องกันมอเตอร์",null,[]],
+];
+function renderData() {
+  app.innerHTML=pageHeading("ข้อมูลไฟฟ้า",`ตารางที่ใช้ร่วมกับเครื่องคำนวณ · ${EDITION}`)+
+    `<div class="grid">${dataPages.map(([id,title])=>`<a class="card" href="#data/${id}"><h3>${title}</h3></a>`).join("")}</div>`;
+}
+function renderDataPage(id) {
+  const entry=dataPages.find(item=>item[0]===id);
+  if(!entry){renderData();return;}
+  const [,title,key,columns]=entry;
+  if(id==="factors") {
+    const factorTable=(heading,records,keys)=>`<h2>${heading}</h2><div class="table-wrap"><table>
+      <thead><tr>${keys.map(value=>`<th>${value}</th>`).join("")}</tr></thead>
+      <tbody>${records.map(record=>`<tr>${keys.map(value=>`<td>${escapeHtml(record[value]??"—")}</td>`).join("")}</tr>`).join("")}</tbody>
+      </table></div>`;
+    app.innerHTML=pageHeading(title,`ใช้ Ca × Cg กับพิกัดกระแส It · ${EDITION}`)+
+      factorTable("อุณหภูมิอากาศ ตาราง 5-43",data.ca_air,["tmin","tmax","pvc70","xlpe90"])+
+      factorTable("อุณหภูมิใต้ดิน ตาราง 5-44",data.ca_gnd,["tmin","tmax","pvc70","xlpe90"])+
+      factorTable("การรวมกลุ่ม",data.cg,["table","group","cores","ncirc","cg"]);
+    return;
+  }
+  if(id==="service") {
+    app.innerHTML=pageHeading(title,"ข้อจำกัดของมิเตอร์แต่ละการไฟฟ้า · วสท. 2001-56 (2556) ตาราง 3-4/3-5")+
+      '<div class="table-wrap"><table><thead><tr><th>การไฟฟ้า</th><th>มิเตอร์ (A)</th><th>โหลดสูงสุด (A)</th><th>เบรกเกอร์สูงสุด (A)</th></tr></thead><tbody>'+
+      [["MEA","5(15)",10,16],["MEA","15(45)",30,50],["MEA","30(100)",75,100],["MEA","50(150)",100,125],
+       ["PEA","5(15)",12,16],["PEA","15(45)",36,50],["PEA","30(100)",80,100]]
+        .map(values=>"<tr>"+values.map(value=>`<td>${value}</td>`).join("")+"</tr>").join("")+"</tbody></table></div>";
+    return;
+  }
+  if(id==="motor-protection") {
+    app.innerHTML=pageHeading(title,"กำหนดชนิดอุปกรณ์และตัวคูณตามตาราง 6-3 ที่ใช้กับโครงการ")+
+      '<p class="notice">ชุดข้อมูลนี้ยังไม่มีตาราง 6-3 ที่ตรวจยืนยันครบทุกชนิดมอเตอร์ หน้าเครื่องคำนวณจึงให้กรอกตัวคูณพร้อมแสดงค่าขั้นต้น</p>';
+    return;
+  }
+  const records=key==="breakers"?data.breakers.map(value=>({value})):data[key];
+  app.innerHTML=pageHeading(title,`ข้อมูลจากชุดโครงการ ${EDITION}`)+
+    '<div class="toolbar"><input id="filter" type="search" placeholder="ค้นหาในตาราง" aria-label="ค้นหาในตาราง"></div><div id="data-table"></div>';
+  const input=document.querySelector("#filter");
+  const draw=()=>{
+    const q=input.value.toLowerCase();
+    document.querySelector("#data-table").innerHTML=`<div class="table-wrap"><table><thead><tr>${columns.map(column=>`<th>${escapeHtml(column)}</th>`).join("")}</tr></thead><tbody>${
+      records.filter(record=>JSON.stringify(record).toLowerCase().includes(q)).slice(0,250).map(record=>
+        `<tr>${columns.map(column=>`<td>${escapeHtml(record[column]??"—")}</td>`).join("")}</tr>`).join("")
+    }</tbody></table></div><p class="source">แสดง ${Math.min(250,records.filter(record=>JSON.stringify(record).toLowerCase().includes(q)).length)} จาก ${records.length} แถว ใช้ช่องค้นหาเพื่อกรอง</p>`;
+  };
+  input.addEventListener("input",draw);draw();
+}
+function renderStandards() {
+  const standards=[
+    ["วสท. 022001-22 (2564)","การติดตั้งทางไฟฟ้าสำหรับประเทศไทย","สายไฟ เบรกเกอร์ สายดิน มอเตอร์"],
+    ["IEC 60364-5-52","ระบบสายและแรงดันตก","แรงดันตก"],
+    ["IEC 60364-4-43","การป้องกันกระแสเกิน","เบรกเกอร์"],
+    ["IEC 60364-5-54","สายดินและตัวนำป้องกัน","สายดิน"],
+    ["IEC 60228","ความต้านทานตัวนำ","แรงดันตก"],
+    ["IEC 60898-1","MCB","เบรกเกอร์"],
+    ["IEC 60947-2","MCCB และ ACB","เบรกเกอร์"],
+    ["IEC 60502-1","สายไฟฟ้าแรงต่ำฉนวนอัดรีด","สายไฟ"],
+    ["มอก. 11-2553","สายไฟฟ้าหุ้มฉนวน PVC","ชนิดสาย"],
+  ];
+  app.innerHTML=pageHeading("คลังมาตรฐาน","มาตรฐานและหัวข้อที่เกี่ยวข้องกับชุดเครื่องมือ")+
+    `<div class="grid">${standards.map(([name,scope,use])=>`<div class="card"><h3>${name}</h3><p>${scope}</p><p class="source">ใช้กับ ${use}</p></div>`).join("")}</div>`;
+}
+function render() {
+  const path=location.hash.slice(1).split("?")[0]||"home";
+  if(path==="home")renderHome();
+  else if(path==="calculators")renderCalculators();
+  else if(path==="data")renderData();
+  else if(path.startsWith("data/"))renderDataPage(path.slice(5));
+  else if(path==="standards")renderStandards();
+  else if(path==="saved")renderSaved();
+  else if(tools.some(item=>item.id===path))renderCalculator(path);
+  else renderHome();
+  window.scrollTo(0,0);
+}
+try {
+  const response=await fetch("../data/cable_calc_data.json");
+  if(!response.ok)throw new Error("โหลดชุดข้อมูลไม่สำเร็จ");
+  data=await response.json();
+  sizes.push(...data.cable_sizes.map(Number));
+  window.addEventListener("hashchange",render);
+  render();
+} catch(error) {
+  app.innerHTML=`<p class="error">${escapeHtml(error.message)}</p>`;
+}

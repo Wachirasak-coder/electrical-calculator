@@ -22,7 +22,7 @@ jobs:
       - name: Stage site files
         run: |
           mkdir -p public
-          cp -r index.html eleccalc css js data manifest.webmanifest sw.js public/
+          cp -r index.html eleccalc suite css js data manifest.webmanifest sw.js public/
       - name: Deploy Worker
         uses: cloudflare/wrangler-action@v3
         with:

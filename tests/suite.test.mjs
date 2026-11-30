@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {cableSizing, breakerSizing, voltageDrop, grounding, motorCircuit, powerFactor} from "../suite/core.js";
+
+const data=JSON.parse(readFileSync(new URL("../data/cable_calc_data.json",import.meta.url),"utf8"));
+
+test("100 A three-phase PVC Group 2 transfers to a 100 A breaker",()=>{
+  const cable=cableSizing({
+    phase:3,current:100,type:"IEC 01 (THW)",group:"G2",cores:"singleCore",
+    temperature:40,circuits:1,checkDrop:false,
+  },data);
+  assert.equal(cable.size,50);
+  assert.equal(cable.it,117);
+  assert.equal(cable.iz,117);
+  const breaker=breakerSizing({
+    ib:cable.current,iz:cable.iz,size:cable.size,circuit:"branch",fault:6,capacity:10,
+  },data);
+  assert.equal(breaker.rating,100);
+});
+
+test("single-phase voltage drop uses kilometres for resistance",()=>{
+  const result=voltageDrop({
+    phase:1,voltage:230,current:10,pf:1,material:"copper",size:16,
+    length:100,temperature:20,reactance:0,limit:5,
+  },data);
+  assert.ok(Math.abs(result.volts-2.3)<1e-9);
+  assert.ok(Math.abs(result.percent-1)<1e-9);
+});
+
+test("breaker rejects a service device below fault capacity",()=>{
+  assert.throws(()=>breakerSizing({
+    ib:30,iz:50,size:10,circuit:"service",utility:"MEA",meter:"15(45)",
+    fault:12,capacity:10,
+  },data),/พิกัดตัดกระแส/);
+});
+
+test("grounding distinguishes equipment earth and electrode conductor",()=>{
+  const result=grounding({
+    rating:100,circuitSize:50,serviceSize:240,sets:1,
+    checkThermal:true,fault:10000,time:0.2,k:115,
+  },data);
+  assert.ok(result.equipmentSize>0);
+  assert.ok(result.electrodeSize>0);
+  assert.ok(result.thermal.required>0);
+});
+
+test("motor uses 125 percent of full-load current for the supply cable",()=>{
+  const result=motorCircuit({
+    power:15,voltage:400,flc:30,efficiency:0.9,pf:0.85,
+    start:"star-delta",overloadFactor:1.25,protectionFactor:2.5,
+    type:"IEC 01 (THW)",group:"G2",cores:"singleCore",temperature:40,circuits:1,
+  },data);
+  assert.equal(result.conductorCurrent,37.5);
+  assert.ok(Math.abs(result.starLeadCurrent-30/Math.sqrt(3))<1e-9);
+});
+
+test("power-factor bank rounds up to a whole number of steps",()=>{
+  const result=powerFactor({
+    power:100,voltage:400,before:0.72,target:0.95,step:10,
+    type:"IEC 01 (THW)",group:"G2",cores:"singleCore",temperature:40,
+  },data);
+  assert.ok(result.steps>0);
+  assert.equal(result.installed,result.steps*10);
+  assert.ok(result.cable.size>0);
+});
