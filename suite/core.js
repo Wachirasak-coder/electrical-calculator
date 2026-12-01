@@ -154,10 +154,10 @@ export function breakerSizing(input, data) {
       throw new Error("ขนาดมิเตอร์นี้ใช้กับระบบเฟสที่เลือกไม่ได้");
     }
     service = input.utility === "MEA"
-      ? rows.find(row => ib <= row.load)
+      ? rows.find(row => ib <= row.load && rating <= row.max)
       : rows.filter(row => size >= row.cu).at(-1);
     if (!service) throw new Error(input.utility === "MEA"
-      ? "กระแสโหลดเกินขีดจำกัดมิเตอร์"
+      ? "โหลดหรือพิกัดเบรกเกอร์เกินขีดจำกัดมิเตอร์"
       : "สายทองแดงเล็กกว่าเกณฑ์ของมิเตอร์");
     if (rating > service.max) throw new Error("พิกัดเบรกเกอร์เกินขีดจำกัดมิเตอร์");
   }
