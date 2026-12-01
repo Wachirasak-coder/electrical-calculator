@@ -95,6 +95,7 @@ const commonCable = () => [
 
 function formFields(id) {
   if (id==="cable") return phase()+field("current","กระแสออกแบบ Ib (A)",100)+commonCable()+
+    select("trayCount","จำนวนรางเคเบิล (เฉพาะกลุ่ม 7)",[[1,"1 ราง"],[2,"2 ราง"],[3,"3 ราง"]],1)+
     check("checkDrop","ตรวจแรงดันตกพร้อมเลือกขนาดสาย")+
     field("voltage","แรงดัน (V)",400)+field("length","ความยาวทางเดียว (m)",50)+
     field("pf","เพาเวอร์แฟกเตอร์",0.85)+field("limit","ขีดจำกัดแรงดันตก (%)",5);
@@ -148,6 +149,7 @@ function resultHtml(id,result,unit="SI") {
     answer=areaText(result.size,unit);
     rows=[["Ib",`${number(result.current)} A`],["ตาราง",result.table],["It",`${number(result.it)} A`],
       ["Ca",number(result.ca,3)],["Cg",number(result.cg,3)],["Iz = It × Ca × Cg",`${number(result.iz)} A`]];
+    if(result.trayCount)rows.push(["จำนวนรางเคเบิล",`${result.trayCount} ราง`]);
     if (result.drop) rows.push(["แรงดันตก",`${number(result.drop.percent)} % · ผ่าน`]);
     const carry = new URLSearchParams({ib:result.current,iz:result.iz,size:result.size});
     extra=`<a class="button" href="#breaker?${carry}">ส่งค่าไปเลือกเบรกเกอร์</a>`;
