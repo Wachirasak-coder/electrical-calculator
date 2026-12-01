@@ -14,3 +14,8 @@ jobs:
           node-version: "22"
       - name: Worked examples
         run: node --test tests/*.test.mjs
+      - name: Check Worker bundle
+        run: |
+          mkdir -p public
+          cp -r index.html eleccalc suite css js data manifest.webmanifest sw.js public/
+          npx --yes wrangler@4 deploy --dry-run --outdir /tmp/electrical-worker-check
