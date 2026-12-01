@@ -41,8 +41,12 @@ test("MEA service follows 2564 table 3-4 load and breaker limits",()=>{
   assert.equal(result.rating,40);
   assert.equal(result.service.max,50);
   assert.equal(result.service.load,30);
+  const larger=breakerSizing({phase:3,ib:250,iz:400,size:240,circuit:"service",
+    utility:"MEA",meter:"400",fault:6,capacity:10},data);
+  assert.equal(larger.service.max,400);
+  assert.equal(larger.service.load,300);
   assert.throws(()=>breakerSizing({phase:3,ib:31,iz:63,size:16,circuit:"service",
-    utility:"MEA",meter:"15(45)",fault:6,capacity:10},data),/โหลดเกิน/);
+    utility:"MEA",meter:"15(45)",fault:6,capacity:10},data),/เกินขีดจำกัด/);
 });
 
 test("PEA service follows 2564 table 3-5 copper size and breaker limits",()=>{
