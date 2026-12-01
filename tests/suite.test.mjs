@@ -19,6 +19,20 @@ test("100 A three-phase PVC Group 2 transfers to a 100 A breaker",()=>{
   assert.equal(breaker.rating,100);
 });
 
+test("cable tray count changes Group 7 grouping factor and cable size",()=>{
+  const input={phase:3,current:110,type:"CV/XLPE 0.6/1 kV",
+    group:"G7_NOCOVER_VENTILATED_TOUCHING",cores:"singleCore",
+    temperature:40,circuits:2,checkDrop:false};
+  const one=cableSizing({...input,trayCount:1},data);
+  const three=cableSizing({...input,trayCount:3},data);
+  assert.equal(one.cg,0.91);
+  assert.equal(three.cg,0.85);
+  assert.equal(one.size,25);
+  assert.equal(three.size,35);
+  const oneCircuit=cableSizing({...input,circuits:1,trayCount:3},data);
+  assert.equal(oneCircuit.cg,0.95);
+});
+
 test("single-phase voltage drop uses kilometres for resistance",()=>{
   const result=voltageDrop({
     phase:1,voltage:230,current:10,pf:1,material:"copper",size:16,
@@ -135,6 +149,18 @@ test("power-factor bank rounds up to a whole number of steps",()=>{
   assert.ok(result.steps>0);
   assert.equal(result.installed,result.steps*10);
   assert.ok(result.cable.size>0);
+});
+
+test("power factor at target requires no bank cable or switch",()=>{
+  const result=powerFactor({
+    power:100,voltage:400,before:0.95,target:0.95,step:10,
+    type:"IEC 01 (THW)",group:"G2",cores:"singleCore",temperature:40,
+  },data);
+  assert.equal(result.required,0);
+  assert.equal(result.steps,0);
+  assert.equal(result.installed,0);
+  assert.equal(result.cable,null);
+  assert.equal(result.switchRating,null);
 });
 
 test("detuning checks capacitor voltage and user-entered PF rate",()=>{
