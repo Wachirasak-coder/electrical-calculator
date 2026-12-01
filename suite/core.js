@@ -27,10 +27,12 @@ export const SERVICE_LIMITS = {
 };
 // วสท. 022001-22 ตาราง 6-3: maximum device rating as a fraction of motor FLC.
 export const MOTOR_DEVICE_FACTORS = {
+  singlePhase:{fastFuse:3,slowFuse:1.75,instantBreaker:8,inverseBreaker:2.5},
   polyphase:{fastFuse:3,slowFuse:1.75,instantBreaker:8,inverseBreaker:2.5},
   cage:{fastFuse:3,slowFuse:1.75,instantBreaker:8,inverseBreaker:2.5},
   synchronous:{fastFuse:3,slowFuse:1.75,instantBreaker:8,inverseBreaker:2.5},
   wound:{fastFuse:1.5,slowFuse:1.5,instantBreaker:8,inverseBreaker:1.5},
+  dc:{fastFuse:1.5,slowFuse:1.5,instantBreaker:2.5,inverseBreaker:1.5},
 };
 const pvcTables = new Set(["5-20","5-21","5-22","5-23","5-24","5-25","5-26","5-30","5-30A","5-31","5-42"]);
 const xlpeTables = new Set(["5-27","5-28","5-29","5-32","5-32A","5-33","5-36","5-37"]);
@@ -205,24 +207,27 @@ export function grounding(input, data) {
 }
 
 export function motorCircuit(input, data) {
+  const motorType = input.motorType || "polyphase";
+  if (!MOTOR_DEVICE_FACTORS[motorType]) throw new Error("เลือกชนิดมอเตอร์ตามตาราง 6-3");
+  const phase = ["singlePhase","dc"].includes(motorType) ? 1 : 3;
+  if (input.start === "star-delta" && phase !== 3) throw new Error("สตาร์–เดลตาใช้ได้กับมอเตอร์ 3 เฟสเท่านั้น");
   const voltage = positive(input.voltage, "แรงดัน");
   const power = positive(input.power, "กำลังมอเตอร์");
   const efficiency = fraction(input.efficiency, "ประสิทธิภาพ");
-  const pf = fraction(input.pf, "เพาเวอร์แฟกเตอร์");
+  const pf = motorType === "dc" ? 1 : fraction(input.pf, "เพาเวอร์แฟกเตอร์");
   const flc = Number(input.flc) > 0 ? positive(input.flc, "FLC") :
-    power * 1000 / (Math.sqrt(3) * voltage * efficiency * pf);
+    power * 1000 / ((phase === 3 ? Math.sqrt(3) : 1) * voltage * efficiency * pf);
   const otherMotors = String(input.otherMotors || "").trim()
     ? String(input.otherMotors).split(",").map(value => positive(value.trim(), "FLC มอเตอร์อื่น"))
     : [];
   const currents = [flc, ...otherMotors].sort((a,b)=>b-a);
   const conductorCurrent = 1.25 * currents[0] + currents.slice(1).reduce((sum,value)=>sum+value,0);
   const cable = cableSizing({
-    phase:3,current:conductorCurrent,temperature:input.temperature,
+    phase,current:conductorCurrent,temperature:input.temperature,
     circuits:input.circuits,group:input.group,type:input.type,
     cores:input.cores,checkDrop:false,
   }, data);
   const relay = flc * positive(input.overloadFactor || 1.25, "ตัวคูณโอเวอร์โหลด");
-  const motorType = input.motorType || "polyphase";
   const deviceType = input.deviceType || "inverseBreaker";
   const protectionFactor = MOTOR_DEVICE_FACTORS[motorType]?.[deviceType];
   if (!protectionFactor) throw new Error("เลือกชนิดมอเตอร์และอุปกรณ์ป้องกันตามตาราง 6-3");
@@ -232,10 +237,11 @@ export function motorCircuit(input, data) {
     phase:3,current:starLeadCurrent,temperature:input.temperature,
     circuits:2,group:input.group,type:input.type,cores:input.cores,checkDrop:false,
   }, data) : null;
-  return {flc, otherMotors, conductorCurrent, cable, relay, motorType, deviceType,
+  return {flc, otherMotors, conductorCurrent, cable, relay, motorType, deviceType, phase,
     protectionFactor, maxShortCircuitDevice,
     starLeadCurrent, starLeadCable,
-    source:`${EDITION} ตาราง 6-3; เพดานอุปกรณ์ป้องกัน = FLC × ${protectionFactor}`};
+    source:`${EDITION} ตาราง 6-3; เพดานอุปกรณ์ป้องกัน = FLC × ${protectionFactor}` +
+      (motorType === "dc" ? "; สาย DC เทียบพิกัดกระแสกรณีตัวนำรับกระแส 2 เส้น ตรวจพิกัดอุปกรณ์สำหรับ DC ก่อนติดตั้ง" : "")};
 }
 
 export function powerFactor(input, data) {
