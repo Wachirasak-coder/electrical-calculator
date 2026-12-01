@@ -26,6 +26,17 @@ test("single-phase voltage drop uses kilometres for resistance",()=>{
   },data);
   assert.ok(Math.abs(result.volts-2.3)<1e-9);
   assert.ok(Math.abs(result.percent-1)<1e-9);
+  assert.ok(result.minimumSize <= 16);
+});
+
+test("voltage drop recommends the first available passing conductor",()=>{
+  const result=voltageDrop({phase:1,voltage:230,current:40,pf:1,
+    material:"copper",size:2.5,length:150,temperature:70,reactance:0,limit:3},data);
+  assert.equal(result.pass,false);
+  assert.ok(result.minimumSize>2.5);
+  const chosen=voltageDrop({phase:1,voltage:230,current:40,pf:1,
+    material:"copper",size:result.minimumSize,length:150,temperature:70,reactance:0,limit:3},data);
+  assert.equal(chosen.pass,true);
 });
 
 test("breaker rejects a service device below fault capacity",()=>{
