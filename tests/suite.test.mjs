@@ -93,6 +93,8 @@ test("motor uses 125 percent of full-load current for the supply cable",()=>{
   assert.ok(result.starLeadCable.size>0);
   assert.equal(result.protectionFactor,2.5);
   assert.equal(result.maxShortCircuitDevice,75);
+  assert.ok(result.conservativeDevice<=75);
+  assert.ok(result.nextStandardDevice>75);
 });
 
 test("several motors use 125 percent of the largest FLC plus the others",()=>{
