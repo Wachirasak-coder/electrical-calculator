@@ -94,6 +94,26 @@ test("several motors use 125 percent of the largest FLC plus the others",()=>{
   assert.equal(result.maxShortCircuitDevice,45);
 });
 
+test("single-phase AC motor uses single-phase current and table 6-3",()=>{
+  const result=motorCircuit({power:2.2,voltage:230,flc:0,efficiency:0.8,pf:0.8,
+    motorType:"singlePhase",deviceType:"instantBreaker",start:"dol",overloadFactor:1.25,
+    type:"IEC 01 (THW)",group:"G2",cores:"singleCore",temperature:40,circuits:1},data);
+  assert.equal(result.phase,1);
+  assert.ok(Math.abs(result.flc-2200/(230*0.8*0.8))<1e-9);
+  assert.equal(result.protectionFactor,8);
+});
+
+test("DC motor ignores AC power factor and rejects star-delta",()=>{
+  const input={power:2.2,voltage:220,flc:0,efficiency:0.8,pf:0,
+    motorType:"dc",deviceType:"instantBreaker",start:"dol",overloadFactor:1.25,
+    type:"IEC 01 (THW)",group:"G2",cores:"singleCore",temperature:40,circuits:1};
+  const result=motorCircuit(input,data);
+  assert.equal(result.phase,1);
+  assert.ok(Math.abs(result.flc-2200/(220*0.8))<1e-9);
+  assert.equal(result.protectionFactor,2.5);
+  assert.throws(()=>motorCircuit({...input,start:"star-delta"},data),/3 เฟส/);
+});
+
 test("power-factor bank rounds up to a whole number of steps",()=>{
   const result=powerFactor({
     power:100,voltage:400,before:0.72,target:0.95,step:10,
