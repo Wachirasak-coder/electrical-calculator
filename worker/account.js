@@ -53,29 +53,42 @@ export class Account {
       const password=body?.password;
       if(!email || typeof password!=="string" || password.length<12 || password.length>128)
         return json({error:"กรอกอีเมลและรหัสผ่าน 12–128 ตัวอักษร"},400);
-      const current=await this.storage.get("user");
+      let current=await this.storage.get("user");
       if(path==="/api/signup"){
         if(current)return json({error:"อีเมลนี้มีบัญชีแล้ว"},409);
         const salt=randomHex(16);
-        await this.storage.put("user",{email,salt,hash:await passwordHash(password,salt)});
+        const profile={id:crypto.randomUUID(),email,salt,hash:await passwordHash(password,salt)};
+        const created=await this.storage.transaction(async transaction=>{
+          if(await transaction.get("user"))return false;
+          await transaction.put("user",profile);
+          return true;
+        });
+        if(!created)return json({error:"อีเมลนี้มีบัญชีแล้ว"},409);
+        current=profile;
       } else {
-        const attempts=await this.storage.get("attempts")||{count:0,until:0};
-        if(attempts.count>=5 && attempts.until>Date.now())return json({error:"ลองใหม่ในอีก 15 นาที"},429);
+        const attemptKey=`attempts:${await digest(request.headers.get("CF-Connecting-IP")||"local")}`;
+        const attempts=await this.storage.get(attemptKey)||{count:0,until:0};
+        if(attempts.until>Date.now()){
+          const retry=Math.ceil((attempts.until-Date.now())/1000);
+          return json({error:`ลองใหม่ในอีก ${retry} วินาที`},429,{"Retry-After":String(retry)});
+        }
         const candidate=await passwordHash(password,current?.salt||"missing-user-salt");
         if(!current || !equal(candidate,current.hash)){
-          await this.storage.put("attempts",{count:attempts.until>Date.now()?attempts.count+1:1,until:Date.now()+15*60*1000});
+          const count=Math.min(5,attempts.count+1);
+          await this.storage.put(attemptKey,{count,until:Date.now()+Math.min(8000,250*2**count)});
           return json({error:"อีเมลหรือรหัสผ่านไม่ถูกต้อง"},401);
         }
-        await this.storage.delete("attempts");
+        await this.storage.delete(attemptKey);
       }
       const secret=randomHex(32);
-      await this.storage.put(`session:${await digest(secret)}`,Date.now()+sessionSeconds*1000);
+      await this.storage.put(`session:${await digest(secret)}`,{accountId:current.id,expires:Date.now()+sessionSeconds*1000});
       return json({email},200,{"Set-Cookie":sessionCookie(`${encodeEmail(email)}.${secret}`)});
     }
     const session=sessionFromRequest(request);
     const user=await this.storage.get("user");
-    const expires=session && user?.email===session.email ? await this.storage.get(`session:${await digest(session.secret)}`):null;
-    if(!expires || expires<Date.now())return json({error:"กรุณาเข้าสู่ระบบ"},401);
+    const savedSession=session && user?.email===session.email ? await this.storage.get(`session:${await digest(session.secret)}`):null;
+    if(!savedSession || savedSession.accountId!==user?.id || savedSession.expires<Date.now())
+      return json({error:"กรุณาเข้าสู่ระบบ"},401);
     if(path==="/api/me" && request.method==="GET")return json({email:user.email});
     if(path==="/api/logout" && request.method==="POST"){
       await this.storage.delete(`session:${await digest(session.secret)}`);
@@ -108,6 +121,7 @@ export default {
   async fetch(request,env){
     const path=new URL(request.url).pathname;
     if(!path.startsWith("/api/"))return env.ASSETS.fetch(request);
+    if(env.AUTH_ENABLED!=="true")return json({error:"ระบบบัญชียังไม่เปิดใช้งาน"},503);
     const session=sessionFromRequest(request);
     let email=session?.email;
     if(path==="/api/signup" || path==="/api/login"){
