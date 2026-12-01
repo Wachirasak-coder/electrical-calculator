@@ -159,7 +159,8 @@ function resultHtml(id,result,unit="SI") {
     if(!result.pass){status=`เกินเกณฑ์ ${number(result.percent-result.limit)} จุดเปอร์เซ็นต์`;statusClass="error";}
     rows=[["แรงดันตก",`${number(result.volts)} V`],["R20",resistanceText(result.resistance20,unit)],
       [`R ที่ ${unit==="US"?number(result.temperature*9/5+32)+"°F":number(result.temperature)+"°C"}`,resistanceText(result.resistance,unit)],["X",resistanceText(result.reactance,unit)],
-      ["ขีดจำกัด",`${number(result.limit)} %`],["สถานะ",result.pass?"ผ่าน":"เกินเกณฑ์"]];
+      ["ขีดจำกัด",`${number(result.limit)} %`],["สถานะ",result.pass?"ผ่าน":"เกินเกณฑ์"],
+      ["ขนาดเล็กสุดที่ผ่านแรงดันตก",result.minimumSize?areaText(result.minimumSize,unit):"ไม่มีในชุดข้อมูล"]];
   } else if (id==="grounding") {
     answer=areaText(result.equipmentSize,unit);
     if(result.thermal && !result.thermal.pass){status="สายดินไม่ผ่านการตรวจความร้อน";statusClass="error";}
@@ -330,6 +331,14 @@ function renderDataPage(id) {
       `<div class="table-wrap"><table><thead><tr><th>การไฟฟ้า</th><th>มิเตอร์ (A)</th>
       <th>โหลดสูงสุด (A)</th><th>สายทองแดงขั้นต่ำ (mm²)</th><th>เบรกเกอร์สูงสุด (A)</th></tr></thead>
       <tbody>${rows}</tbody></table></div>`;
+    return;
+  }
+  if(id==="earthing") {
+    const equipment=data.pe_breaker.map(row=>`<tr><td>${escapeHtml(row.breakerRating)}</td><td>${escapeHtml(row.earthingSize)}</td></tr>`).join("");
+    const electrode=data.pe_engine.map(row=>`<tr><td>${escapeHtml(row.phaseMin??"—")}</td><td>${escapeHtml(row.phaseMax??"—")}</td><td>${escapeHtml(row.earthingSize)}</td></tr>`).join("");
+    app.innerHTML=pageHeading(title,`${EDITION} ตาราง 4-1 และ 4-2`)+
+      `<h2>สายต่อหลักดิน · ตาราง 4-1</h2><div class="table-wrap"><table><thead><tr><th>สายประธานตั้งแต่ (mm²)</th><th>ถึง (mm²)</th><th>สายต่อหลักดิน (mm²)</th></tr></thead><tbody>${electrode}</tbody></table></div>`+
+      `<h2>สายดินของบริภัณฑ์ · ตาราง 4-2</h2><div class="table-wrap"><table><thead><tr><th>พิกัดอุปกรณ์ป้องกันสูงสุด (A)</th><th>สายดิน (mm²)</th></tr></thead><tbody>${equipment}</tbody></table></div>`;
     return;
   }
   if(id==="motor-protection") {
