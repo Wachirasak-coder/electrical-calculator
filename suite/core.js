@@ -79,10 +79,19 @@ export function voltageDrop(input, data) {
   const volts = factor * current * length / 1000 *
     (resistance * pf + reactance * Math.sqrt(1 - pf * pf));
   const percent = volts / voltage * 100;
+  const minimum = data.rx.filter(row => row.material === material && Number(row.size) > 0)
+    .sort((a,b)=>Number(a.size)-Number(b.size))
+    .find(row => {
+      const r = Number(row.r20) * (1 + alpha * (temperature - 20));
+      const x = input.reactance === "" || input.reactance == null ? Number(row.x) : reactance;
+      return Number.isFinite(r) && Number.isFinite(x) &&
+        factor * current * length / 1000 *
+        (r * pf + x * Math.sqrt(1 - pf * pf)) / voltage * 100 <= limit;
+    });
   return {
     phase, voltage, current, length, pf, temperature, material, size,
     resistance20: Number(record.r20), resistance, reactance, volts, percent, limit,
-    pass: percent <= limit,
+    pass: percent <= limit, minimumSize:minimum ? Number(minimum.size) : null,
     source: "IEC 60228 R20, ค่า X ในชุดข้อมูลโครงการ และสูตร IEC 60364-5-52 Annex G",
   };
 }
