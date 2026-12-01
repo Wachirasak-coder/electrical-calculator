@@ -1,6 +1,37 @@
 // Engineering calculations shared by the six tools and the reference tables.
 // The existing repository dataset identifies its rows as EIT 022001-22 (2564).
 export const EDITION = "วสท. 022001-22 (2564)";
+export const SERVICE_LIMITS = {
+  MEA:[
+    {meter:"5(15)",max:16,load:10},
+    {meter:"15(45)",max:50,load:30},
+    {meter:"30(100)",max:100,load:75},
+    {meter:"50(150)",max:125,load:100},
+    {meter:"200",max:200,load:150},
+    {meter:"200",max:250,load:200},
+    {meter:"400",max:300,load:250},
+    {meter:"400",max:400,load:300},
+    {meter:"400",max:500,load:400},
+  ],
+  PEA:[
+    {meter:"5(15)",cu:4,al:10,max:16,phase:1},
+    {meter:"15(45)",cu:10,al:25,max:50},
+    {meter:"30(100)",cu:35,al:50,max:100},
+    {meter:"5(100)",cu:4,al:10,max:16},
+    {meter:"5(100)",cu:10,al:25,max:50},
+    {meter:"5(100)",cu:35,al:50,max:100},
+    {meter:"200",cu:35,al:50,max:125,phase:3},
+    {meter:"200",cu:50,al:70,max:160,phase:3},
+    {meter:"200",cu:70,al:95,max:200,phase:3},
+  ],
+};
+// วสท. 022001-22 ตาราง 6-3: maximum device rating as a fraction of motor FLC.
+export const MOTOR_DEVICE_FACTORS = {
+  polyphase:{fastFuse:3,slowFuse:1.75,instantBreaker:8,inverseBreaker:2.5},
+  cage:{fastFuse:3,slowFuse:1.75,instantBreaker:8,inverseBreaker:2.5},
+  synchronous:{fastFuse:3,slowFuse:1.75,instantBreaker:8,inverseBreaker:2.5},
+  wound:{fastFuse:1.5,slowFuse:1.5,instantBreaker:8,inverseBreaker:1.5},
+};
 const pvcTables = new Set(["5-20","5-21","5-22","5-23","5-24","5-25","5-26","5-30","5-30A","5-31","5-42"]);
 const xlpeTables = new Set(["5-27","5-28","5-29","5-32","5-32A","5-33","5-36","5-37"]);
 
@@ -117,19 +148,22 @@ export function breakerSizing(input, data) {
   if (!rating) throw new Error("ไม่มีพิกัดเบรกเกอร์ที่ผ่านเงื่อนไขโหลด สาย และจุดรับไฟ");
   let service = null;
   if (input.circuit === "service") {
-    const limits = {
-      MEA: {"5(15)":{max:16,load:10},"15(45)":{max:50,load:30},"30(100)":{max:100,load:75},"50(150)":{max:125,load:100}},
-      PEA: {"5(15)":{max:16,load:12,cu:4},"15(45)":{max:50,load:36,cu:10},"30(100)":{max:100,load:80,cu:35}},
-    };
-    service = limits[input.utility]?.[input.meter];
-    if (!service) throw new Error("ไม่มีข้อมูลมิเตอร์ที่เลือก");
-    if (ib > service.load) throw new Error("กระแสโหลดเกินขีดจำกัดมิเตอร์");
+    const rows = SERVICE_LIMITS[input.utility]?.filter(row => row.meter === input.meter) || [];
+    if (!rows.length) throw new Error("ไม่มีข้อมูลมิเตอร์ที่เลือกในตาราง 2564");
+    if (rows.some(row => row.phase && row.phase !== Number(input.phase))) {
+      throw new Error("ขนาดมิเตอร์นี้ใช้กับระบบเฟสที่เลือกไม่ได้");
+    }
+    service = input.utility === "MEA"
+      ? rows.find(row => ib <= row.load)
+      : rows.filter(row => size >= row.cu).at(-1);
+    if (!service) throw new Error(input.utility === "MEA"
+      ? "กระแสโหลดเกินขีดจำกัดมิเตอร์"
+      : "สายทองแดงเล็กกว่าเกณฑ์ของมิเตอร์");
     if (rating > service.max) throw new Error("พิกัดเบรกเกอร์เกินขีดจำกัดมิเตอร์");
-    if (service.cu && size < service.cu) throw new Error("สายทองแดงเล็กกว่าเกณฑ์จุดรับไฟ");
   }
   return {ib, iz, size, rating, capacity, fault, service, pass:true,
     source:input.circuit === "service"
-      ? "เงื่อนไข Ib ≤ In ≤ Iz; ขีดจำกัดมิเตอร์ วสท. 2001-56 (2556) ตาราง 3-4/3-5"
+      ? `เงื่อนไข Ib ≤ In ≤ Iz; ${EDITION} ตาราง 3-4/3-5`
       : "เงื่อนไข Ib ≤ In ≤ Iz; ชุดพิกัดอุปกรณ์ในข้อมูลโครงการ"};
 }
 
@@ -167,7 +201,7 @@ export function grounding(input, data) {
   }
   return {rating, circuitSize, equipmentSize, serviceSize, sets,
     effectiveServiceSize, electrodeSize:Number(electrode.earthingSize), thermal, rod,
-    source:`${EDITION} ตารางสายดินของชุดข้อมูลโครงการ; IEC 60364-5-54 สำหรับ S ≥ I√t/k; IEEE 142 สำหรับหลักดินเดี่ยว`};
+    source:`${EDITION} ตาราง 4-1 และ 4-2; IEC 60364-5-54 สำหรับ S ≥ I√t/k; IEEE 142 สำหรับหลักดินเดี่ยว`};
 }
 
 export function motorCircuit(input, data) {
@@ -188,15 +222,20 @@ export function motorCircuit(input, data) {
     cores:input.cores,checkDrop:false,
   }, data);
   const relay = flc * positive(input.overloadFactor || 1.25, "ตัวคูณโอเวอร์โหลด");
-  const maxShortCircuitDevice = flc * positive(input.protectionFactor || 2.5, "ตัวคูณอุปกรณ์ป้องกัน");
+  const motorType = input.motorType || "polyphase";
+  const deviceType = input.deviceType || "inverseBreaker";
+  const protectionFactor = MOTOR_DEVICE_FACTORS[motorType]?.[deviceType];
+  if (!protectionFactor) throw new Error("เลือกชนิดมอเตอร์และอุปกรณ์ป้องกันตามตาราง 6-3");
+  const maxShortCircuitDevice = flc * protectionFactor;
   const starLeadCurrent = input.start === "star-delta" ? flc / Math.sqrt(3) : null;
   const starLeadCable = starLeadCurrent ? cableSizing({
     phase:3,current:starLeadCurrent,temperature:input.temperature,
     circuits:2,group:input.group,type:input.type,cores:input.cores,checkDrop:false,
   }, data) : null;
-  return {flc, otherMotors, conductorCurrent, cable, relay, maxShortCircuitDevice,
+  return {flc, otherMotors, conductorCurrent, cable, relay, motorType, deviceType,
+    protectionFactor, maxShortCircuitDevice,
     starLeadCurrent, starLeadCable,
-    source:`${EDITION} วงจรมอเตอร์; ค่าสัมประสิทธิ์อุปกรณ์ป้องกันที่ผู้ใช้เลือกต้องตรวจจากตาราง 6-3`};
+    source:`${EDITION} ตาราง 6-3; เพดานอุปกรณ์ป้องกัน = FLC × ${protectionFactor}`};
 }
 
 export function powerFactor(input, data) {
