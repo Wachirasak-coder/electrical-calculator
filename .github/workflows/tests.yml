@@ -14,3 +14,18 @@ jobs:
           node-version: "22"
       - name: Worked examples
         run: node --test tests/*.test.mjs
+      - name: Check Worker bundle
+        run: |
+          mkdir -p public
+          cp -r index.html eleccalc suite css js data manifest.webmanifest sw.js public/
+          npx --yes wrangler@4 deploy --dry-run --outdir /tmp/electrical-worker-check
+      - name: Check account API in local Worker
+        run: |
+          npx --yes wrangler@4 dev --local --port 8787 --var AUTH_ENABLED:true > /tmp/electrical-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill $worker_pid 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/suite/ > /dev/null; then break; fi
+            sleep 2
+          done
+          ACCOUNT_TEST_BASE=http://127.0.0.1:8787 node tests/account-e2e.mjs
