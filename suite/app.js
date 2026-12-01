@@ -286,7 +286,10 @@ async function renderSaved() {
   } catch(error){app.innerHTML=`<p class="error">${escapeHtml(error.message)}</p>`;return;}
   if(location.hash!=="#saved")return;
   const records=entries.map(entry=>entry.record);
+  let localRecords=[];
+  try {localRecords=JSON.parse(localStorage.getItem("electrical-suite-records")||"[]");}catch{}
   app.innerHTML=pageHeading("รายการที่บันทึก","ข้อมูลในบัญชีของคุณ เปิดจากอุปกรณ์อื่นได้หลังเข้าสู่ระบบ")+
+    (localRecords.length?`<p class="notice">พบรายการเดิมในเบราว์เซอร์ ${localRecords.length} รายการ <button id="import-local" type="button">นำเข้าไปยังบัญชี</button></p>`:"")+
     (records.length ? `<div class="grid">${records.map((record,index)=>`<div class="card"><button class="saved" data-index="${index}">
       <h3>${escapeHtml(tools.find(t=>t.id===record.id)?.title||record.id)}</h3>
       <p>${escapeHtml(new Date(record.savedAt).toLocaleString("th-TH"))}</p></button>
@@ -309,6 +312,18 @@ async function renderSaved() {
     try{await deleteCloud(entries[Number(button.dataset.index)].id);renderSaved();}
     catch(error){app.insertAdjacentHTML("beforeend",`<p class="error">${escapeHtml(error.message)}</p>`);}
   }));
+  document.querySelector("#import-local")?.addEventListener("click",async event=>{
+    const button=event.currentTarget;
+    button.disabled=true;
+    try{
+      while(localRecords.length){
+        await saveCloud(localRecords[0]);
+        localRecords.shift();
+        localStorage.setItem("electrical-suite-records",JSON.stringify(localRecords));
+      }
+      renderSaved();
+    }catch(error){app.insertAdjacentHTML("beforeend",`<p class="error">นำเข้าไม่ครบ: ${escapeHtml(error.message)}</p>`);button.disabled=false;}
+  });
 }
 async function renderAccount(){
   app.innerHTML=pageHeading("บัญชีผู้ใช้","กำลังตรวจสถานะบัญชี…");
