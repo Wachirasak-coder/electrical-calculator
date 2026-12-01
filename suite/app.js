@@ -118,12 +118,12 @@ function formFields(id) {
     field("resistivity","ความต้านทานจำเพาะดิน (Ω·m)",100)+
     field("rodLength","ความยาวหลักดิน (m)",2.4)+
     field("rodDiameter","เส้นผ่านศูนย์กลางหลักดิน (mm)",16);
-  if (id==="motor") return field("power","กำลังขาออก (kW)",22)+field("voltage","แรงดัน 3 เฟส (V)",400)+
+  if (id==="motor") return field("power","กำลังขาออก (kW)",22)+field("voltage","แรงดันพิกัด (V)",400)+
     field("flc","FLC จากป้ายพิกัด (A), 0 เพื่อคำนวณ",0)+field("efficiency","ประสิทธิภาพ (0–1)",0.9)+
-    field("pf","เพาเวอร์แฟกเตอร์",0.85)+select("start","วิธีสตาร์ต",[["dol","DOL"],["star-delta","Star–Delta"]],"dol")+
+    field("pf","เพาเวอร์แฟกเตอร์ (มอเตอร์ DC ไม่ใช้)",0.85)+select("start","วิธีสตาร์ต",[["dol","DOL"],["star-delta","Star–Delta เฉพาะ 3 เฟส"]],"dol")+
     textField("otherMotors","FLC มอเตอร์อื่น (A) คั่นด้วยจุลภาค")+
     field("overloadFactor","ตัวคูณตั้งโอเวอร์โหลด",1.25)+
-    select("motorType","ชนิดมอเตอร์",[["polyphase","AC หลายเฟสทั่วไป"],["cage","โรเตอร์กรงกระรอก"],["synchronous","ซิงโครนัส"],["wound","โรเตอร์พันขดลวด"]],"polyphase")+
+    select("motorType","ชนิดมอเตอร์",[["singlePhase","AC 1 เฟส"],["polyphase","AC หลายเฟสทั่วไป"],["cage","โรเตอร์กรงกระรอก"],["synchronous","ซิงโครนัส"],["wound","โรเตอร์พันขดลวด"],["dc","DC แรงดันคงที่"]],"polyphase")+
     select("deviceType","อุปกรณ์ป้องกันลัดวงจร",[["fastFuse","ฟิวส์เร็ว"],["slowFuse","ฟิวส์หน่วงเวลา"],["instantBreaker","เบรกเกอร์ปลดทันที"],["inverseBreaker","เบรกเกอร์ผกผันเวลา"]],"inverseBreaker")+commonCable();
   return field("power","กำลังไฟฟ้า (kW)",100)+field("voltage","แรงดัน 3 เฟส (V)",400)+
     field("before","PF เดิม",0.72)+field("target","PF เป้าหมาย",0.95)+field("step","ขนาดต่อสเต็ป (kvar)",50)+
@@ -170,7 +170,7 @@ function resultHtml(id,result,unit="SI") {
   } else if (id==="motor") {
     answer=areaText(result.cable.size,unit);
     status="คำนวณตามตาราง 6-3 · ตรวจพิกัดมาตรฐานของอุปกรณ์ก่อนเลือกติดตั้ง";
-    rows=[["FLC",`${number(result.flc)} A`],["กระแสเลือกสาย 1.25 × FLC",`${number(result.conductorCurrent)} A`],
+    rows=[["ระบบ",result.motorType==="dc"?"DC":`${result.phase} เฟส`],["FLC",`${number(result.flc)} A`],["กระแสเลือกสาย 1.25 × FLC",`${number(result.conductorCurrent)} A`],
       ["Iz",`${number(result.cable.iz)} A`],["โอเวอร์โหลดตามตัวคูณ",`${number(result.relay)} A`],
       ["ตัวคูณอุปกรณ์ป้องกัน ตาราง 6-3",`${number(result.protectionFactor*100)}% FLC`],
       ["เพดานอุปกรณ์ป้องกัน",`${number(result.maxShortCircuitDevice)} A`]];
@@ -333,7 +333,7 @@ function renderDataPage(id) {
     return;
   }
   if(id==="motor-protection") {
-    const labels={polyphase:"AC หลายเฟสทั่วไป",cage:"โรเตอร์กรงกระรอก",synchronous:"ซิงโครนัส",wound:"โรเตอร์พันขดลวด"};
+    const labels={singlePhase:"AC 1 เฟส",polyphase:"AC หลายเฟสทั่วไป",cage:"โรเตอร์กรงกระรอก",synchronous:"ซิงโครนัส",wound:"โรเตอร์พันขดลวด",dc:"DC แรงดันคงที่"};
     const rows=Object.entries(MOTOR_DEVICE_FACTORS).map(([type,factors])=>
       `<tr><td>${labels[type]}</td><td>${factors.fastFuse*100}%</td><td>${factors.slowFuse*100}%</td><td>${factors.instantBreaker*100}%</td><td>${factors.inverseBreaker*100}%</td></tr>`).join("");
     app.innerHTML=pageHeading(title,`${EDITION} ตาราง 6-3 · ค่าสูงสุดเทียบกับ FLC`)+
