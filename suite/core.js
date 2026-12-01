@@ -241,15 +241,19 @@ export function motorCircuit(input, data) {
   const protectionFactor = MOTOR_DEVICE_FACTORS[motorType]?.[deviceType];
   if (!protectionFactor) throw new Error("เลือกชนิดมอเตอร์และอุปกรณ์ป้องกันตามตาราง 6-3");
   const maxShortCircuitDevice = flc * protectionFactor;
+  const ratings=data.breakers.map(Number).filter(Number.isFinite).sort((a,b)=>a-b);
+  const conservativeDevice=ratings.filter(value=>value<=maxShortCircuitDevice).at(-1)||null;
+  const nextStandardDevice=ratings.some(value=>Math.abs(value-maxShortCircuitDevice)<1e-9)
+    ? null : ratings.find(value=>value>maxShortCircuitDevice)||null;
   const starLeadCurrent = input.start === "star-delta" ? flc / Math.sqrt(3) : null;
   const starLeadCable = starLeadCurrent ? cableSizing({
     phase:3,current:starLeadCurrent,temperature:input.temperature,
     circuits:2,group:input.group,type:input.type,cores:input.cores,checkDrop:false,
   }, data) : null;
   return {flc, otherMotors, conductorCurrent, cable, relay, motorType, deviceType, phase,
-    protectionFactor, maxShortCircuitDevice,
+    protectionFactor, maxShortCircuitDevice, conservativeDevice, nextStandardDevice,
     starLeadCurrent, starLeadCable,
-    source:`${EDITION} ตาราง 6-3; เพดานอุปกรณ์ป้องกัน = FLC × ${protectionFactor}` +
+    source:`${EDITION} ตาราง 6-3 และข้อ 6.3.21; เพดานอุปกรณ์ป้องกัน = FLC × ${protectionFactor}` +
       (motorType === "dc" ? "; สาย DC เทียบพิกัดกระแสกรณีตัวนำรับกระแส 2 เส้น ตรวจพิกัดอุปกรณ์สำหรับ DC ก่อนติดตั้ง" : "")};
 }
 
