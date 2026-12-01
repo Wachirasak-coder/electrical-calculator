@@ -10,6 +10,69 @@ const tools = [
 ];
 const app = document.querySelector("#app");
 const number = (value, digits=2) => Number(value).toLocaleString("th-TH", {maximumFractionDigits:digits});
+const areaText = (value, unit) => unit === "US"
+  ? `${number(Number(value)*1.973525241,2)} kcmil (${number(value)} mm²)`
+  : `${number(value)} mm²`;
+const resistanceText = (value, unit) => unit === "US"
+  ? `${number(Number(value)*1.609344,4)} Ω/mi`
+  : `${number(value,4)} Ω/km`;
+const unitKinds = {
+  cable:{temperature:"temperature",length:"length"},
+  breaker:{size:"area"},
+  voltage:{length:"length",temperature:"temperature",reactance:"reactance"},
+  grounding:{circuitSize:"area",serviceSize:"area",rodLength:"length",rodDiameter:"diameter",resistivity:"resistivity"},
+  motor:{power:"power",temperature:"temperature"},
+  pf:{temperature:"temperature"},
+};
+const unitConversions = {
+  length:3.280839895,
+  area:1.973525241,
+  diameter:1/25.4,
+  resistivity:3.280839895,
+  reactance:1.609344,
+  power:1/0.745699872,
+};
+const control=(form,name)=>form.elements.namedItem(name);
+function convertUnit(value,kind,toUS) {
+  const numberValue=Number(value);
+  if(kind==="temperature")return toUS ? numberValue*9/5+32 : (numberValue-32)*5/9;
+  return toUS ? numberValue*unitConversions[kind] : numberValue/unitConversions[kind];
+}
+function updateUnitFields(form,id,toUS) {
+  for(const [name,kind] of Object.entries(unitKinds[id])) {
+    const input=control(form,name);
+    if(!input)continue;
+    if(input.value!=="")input.value=Number(convertUnit(input.value,kind,toUS).toFixed(5));
+    const label=input.closest("label").querySelector("span");
+    if(!label.dataset.si)label.dataset.si=label.textContent;
+    label.textContent=toUS ? label.dataset.si
+      .replace("(°C)","(°F)").replace("(mm²)","(kcmil)")
+      .replace("(m)","(ft)").replace("(mm)","(in)")
+      .replace("(Ω·m)","(Ω·ft)").replace("(Ω/km)","(Ω/mi)")
+      .replace("(kW)","(hp)") : label.dataset.si;
+  }
+  if(id==="voltage") {
+    for(const option of control(form,"size").options){
+      if(!option.dataset.si)option.dataset.si=option.textContent;
+      option.textContent=toUS ? areaText(option.value,"US") : option.dataset.si;
+    }
+  }
+}
+function canonicalInput(form,id,unit) {
+  const input=Object.fromEntries(new FormData(form));
+  if(unit==="US") for(const [name,kind] of Object.entries(unitKinds[id])) {
+    if(input[name]!=="" && input[name]!==undefined) {
+      const converted=Number(convertUnit(input[name],kind,false).toFixed(6));
+      const standard=kind==="area" ? data.cable_sizes.find(size=>Math.abs(Number(size)-converted)<0.005) : null;
+      input[name]=standard ?? converted;
+    }
+  }
+  input.checkDrop=control(form,"checkDrop")?.checked||false;
+  input.checkThermal=control(form,"checkThermal")?.checked||false;
+  input.checkRod=control(form,"checkRod")?.checked||false;
+  input.motorCircuit=control(form,"motorCircuit")?.checked||false;
+  return input;
+}
 const escapeHtml = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const field = (name,label,value,step="any") => `<label><span>${label}</span><input type="number" name="${name}" value="${value}" step="${step}" required></label>`;
 const textField = (name,label) => `<label><span>${label}</span><input type="text" name="${name}" value=""></label>`;
@@ -75,10 +138,10 @@ function formFields(id) {
 function row(label,value) { return `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`; }
 function table(rows) { return `<table class="facts"><tbody>${rows.map(([a,b])=>row(a,b)).join("")}</tbody></table>`; }
 
-function resultHtml(id,result) {
+function resultHtml(id,result,unit="SI") {
   let answer, rows, extra="", status="คำนวณแล้ว", statusClass="ok";
   if (id==="cable") {
-    answer=`${number(result.size)} mm²`;
+    answer=areaText(result.size,unit);
     rows=[["Ib",`${number(result.current)} A`],["ตาราง",result.table],["It",`${number(result.it)} A`],
       ["Ca",number(result.ca,3)],["Cg",number(result.cg,3)],["Iz = It × Ca × Cg",`${number(result.iz)} A`]];
     if (result.drop) rows.push(["แรงดันตก",`${number(result.drop.percent)} % · ผ่าน`]);
@@ -87,28 +150,29 @@ function resultHtml(id,result) {
   } else if (id==="breaker") {
     answer=`${number(result.rating)} A`;
     rows=[["Ib",`${number(result.ib)} A`],["In",`${number(result.rating)} A`],["Iz",`${number(result.iz)} A`],
+      ["สาย",areaText(result.size,unit)],
       ["พิกัดตัดกระแส",`${number(result.capacity)} kA ≥ ${number(result.fault)} kA`]];
   } else if (id==="voltage") {
     answer=`${number(result.percent)} %`;
     if(!result.pass){status=`เกินเกณฑ์ ${number(result.percent-result.limit)} จุดเปอร์เซ็นต์`;statusClass="error";}
-    rows=[["แรงดันตก",`${number(result.volts)} V`],["R20",`${number(result.resistance20,4)} Ω/km`],
-      [`R ที่ ${number(result.temperature)}°C`,`${number(result.resistance,4)} Ω/km`],["X",`${number(result.reactance,4)} Ω/km`],
+    rows=[["แรงดันตก",`${number(result.volts)} V`],["R20",resistanceText(result.resistance20,unit)],
+      [`R ที่ ${unit==="US"?number(result.temperature*9/5+32)+"°F":number(result.temperature)+"°C"}`,resistanceText(result.resistance,unit)],["X",resistanceText(result.reactance,unit)],
       ["ขีดจำกัด",`${number(result.limit)} %`],["สถานะ",result.pass?"ผ่าน":"เกินเกณฑ์"]];
   } else if (id==="grounding") {
-    answer=`${number(result.equipmentSize)} mm²`;
+    answer=areaText(result.equipmentSize,unit);
     if(result.thermal && !result.thermal.pass){status="สายดินไม่ผ่านการตรวจความร้อน";statusClass="error";}
-    rows=[["สายดินของบริภัณฑ์",`${number(result.equipmentSize)} mm²`],["สายต่อหลักดิน",`${number(result.electrodeSize)} mm²`],
-      ["ขนาดสายประธานเทียบตาราง",`${number(result.effectiveServiceSize)} mm²`]];
-    if (result.thermal) rows.push(["ขั้นต่ำจาก I√t/k",`${number(result.thermal.required)} mm² · ${result.thermal.pass?"ผ่าน":"ไม่ผ่าน"}`]);
+    rows=[["สายดินของบริภัณฑ์",areaText(result.equipmentSize,unit)],["สายต่อหลักดิน",areaText(result.electrodeSize,unit)],
+      ["ขนาดสายประธานเทียบตาราง",areaText(result.effectiveServiceSize,unit)]];
+    if (result.thermal) rows.push(["ขั้นต่ำจาก I√t/k",`${areaText(result.thermal.required,unit)} · ${result.thermal.pass?"ผ่าน":"ไม่ผ่าน"}`]);
     if (result.rod) rows.push(["หลักดินเดี่ยว (ประมาณ)",`${number(result.rod.ohms)} Ω · ${result.rod.pass?"ไม่เกิน 5 Ω":"เกิน 5 Ω"}`]);
   } else if (id==="motor") {
-    answer=`${number(result.cable.size)} mm²`;
+    answer=areaText(result.cable.size,unit);
     status="ผลคำนวณเบื้องต้น · ตรวจตัวคูณกับตาราง 6-3";
     rows=[["FLC",`${number(result.flc)} A`],["กระแสเลือกสาย 1.25 × FLC",`${number(result.conductorCurrent)} A`],
       ["Iz",`${number(result.cable.iz)} A`],["โอเวอร์โหลดตามตัวคูณ",`${number(result.relay)} A`],
       ["เพดานอุปกรณ์ป้องกันตามตัวคูณ",`${number(result.maxShortCircuitDevice)} A`]];
     if (result.starLeadCurrent) rows.push(["กระแสสายสตาร์–เดลตา",`${number(result.starLeadCurrent)} A`]);
-    if (result.starLeadCable) rows.push(["สายสตาร์–เดลตา",`${number(result.starLeadCable.size)} mm²`]);
+    if (result.starLeadCable) rows.push(["สายสตาร์–เดลตา",areaText(result.starLeadCable.size,unit)]);
     if (result.otherMotors.length) rows.push(["มอเตอร์เพิ่มเติม",`${result.otherMotors.length} ตัว`]);
   } else {
     answer=`${number(result.installed)} kvar`;
@@ -116,7 +180,7 @@ function resultHtml(id,result) {
     rows=[["Qc ที่คำนวณ",`${number(result.required)} kvar`],["จำนวนสเต็ป",`${result.steps}`],
       ["PF หลังปรับ",`${number(result.actual,4)} ${result.leading?"นำ":"ตาม"}`],
       ["กระแสออกแบบสาย 135%",`${number(result.designCurrent)} A`],
-      ["สายป้อน",result.cable?`${number(result.cable.size)} mm²`:"ไม่ต้องติดตั้ง"],
+      ["สายป้อน",result.cable?areaText(result.cable.size,unit):"ไม่ต้องติดตั้ง"],
       ["พิกัดสวิตช์ขั้นต้น",result.switchRating?`${number(result.switchRating)} A`:"ไม่มีพิกัดในชุดข้อมูล"]];
     rows.push(["แรงดันคาปาซิเตอร์ที่ต้องรองรับ",`${number(result.capacitorVoltage)} V · ${result.voltagePass?"ผ่าน":"พิกัดที่เลือกต่ำเกิน"}`]);
     if(result.penaltyRate>0) rows.push(["ค่า PF ก่อน/หลัง (ประมาณ)",`${number(result.chargeBefore)} / ${number(result.chargeAfter)} บาทต่อเดือน`],
@@ -148,34 +212,45 @@ function renderCalculators() {
 }
 function renderCalculator(id) {
   latest=null;
+  let unit="SI";
   const tool=tools.find(item=>item.id===id);
   app.innerHTML=`<div class="section-head"><a href="#calculators">← เครื่องคำนวณทั้งหมด</a></div>${pageHeading(tool.title,tool.summary)}
     <div class="work"><section class="panel"><h2>ข้อมูลวงจร</h2><form id="calc-form">${formFields(id)}
     <div class="actions"><button type="submit">คำนวณ</button><button class="secondary" type="reset">คืนค่าเริ่มต้น</button>
+      <button class="secondary" type="button" id="units" aria-label="สลับระบบหน่วย">หน่วย SI · เปลี่ยนเป็น US</button>
       <button class="secondary" type="button" id="save" disabled>บันทึกในเครื่อง</button>
       <button class="secondary" type="button" id="print" disabled>พิมพ์ / PDF</button></div></form></section>
     <section class="panel result" aria-live="polite"><h2>ผลคำนวณ</h2><div id="result">กรอกข้อมูลแล้วกดคำนวณ</div></section></div>`;
   const form=document.querySelector("#calc-form");
   const params=new URLSearchParams(location.hash.split("?")[1]||"");
-  for (const key of ["ib","iz","size"]) if(params.has(key) && form.elements[key]) form.elements[key].value=params.get(key);
+  for (const key of ["ib","iz","size"]) if(params.has(key) && control(form,key)) control(form,key).value=params.get(key);
   const output=document.querySelector("#result");
   const save=document.querySelector("#save");
   const print=document.querySelector("#print");
+  const units=document.querySelector("#units");
+  units.addEventListener("click",()=>{
+    const toUS=unit==="SI";
+    updateUnitFields(form,id,toUS);
+    unit=toUS?"US":"SI";
+    units.textContent=toUS?"หน่วย US · เปลี่ยนเป็น SI":"หน่วย SI · เปลี่ยนเป็น US";
+    latest=null;
+    output.textContent="เปลี่ยนหน่วยแล้ว กดคำนวณใหม่";
+    save.disabled=true;print.disabled=true;
+  });
   form.addEventListener("input",()=>{if(latest){latest=null;output.textContent="ข้อมูลเปลี่ยนแล้ว กดคำนวณใหม่";save.disabled=true;print.disabled=true;}});
-  form.addEventListener("reset",()=>{setTimeout(()=>{latest=null;output.textContent="กรอกข้อมูลแล้วกดคำนวณ";save.disabled=true;print.disabled=true;},0);});
+  form.addEventListener("reset",()=>{setTimeout(()=>{
+    if(unit==="US")updateUnitFields(form,id,true);
+    latest=null;output.textContent="กรอกข้อมูลแล้วกดคำนวณ";save.disabled=true;print.disabled=true;
+  },0);});
   form.addEventListener("submit",event=>{
     event.preventDefault();
-    const input=Object.fromEntries(new FormData(form));
-    input.checkDrop=form.elements.checkDrop?.checked||false;
-    input.checkThermal=form.elements.checkThermal?.checked||false;
-    input.checkRod=form.elements.checkRod?.checked||false;
-    input.motorCircuit=form.elements.motorCircuit?.checked||false;
+    const input=canonicalInput(form,id,unit);
     try {
       const method={cable:cableSizing,breaker:breakerSizing,voltage:voltageDrop,
         grounding,motor:motorCircuit,pf:powerFactor}[id];
       const result=method(input,data);
-      latest={id,input,result,edition:EDITION,savedAt:new Date().toISOString()};
-      output.innerHTML=resultHtml(id,result);
+      latest={id,input,result,unitSystem:unit,edition:EDITION,savedAt:new Date().toISOString()};
+      output.innerHTML=resultHtml(id,result,unit);
       save.disabled=false;print.disabled=false;
     } catch(error) {
       latest=null;output.innerHTML=`<p class="error">${escapeHtml(error.message)}</p>`;
@@ -206,10 +281,12 @@ function renderSaved() {
     renderCalculator(record.id);
     const form=document.querySelector("#calc-form");
     for(const [name,value] of Object.entries(record.input)){
-      if(!form.elements[name])continue;
-      if(form.elements[name].type==="checkbox")form.elements[name].checked=Boolean(value);
-      else form.elements[name].value=value;
+      const input=control(form,name);
+      if(!input)continue;
+      if(input.type==="checkbox")input.checked=Boolean(value);
+      else input.value=value;
     }
+    if(record.unitSystem==="US")form.querySelector("#units").click();
     form.requestSubmit();
   }));
 }
