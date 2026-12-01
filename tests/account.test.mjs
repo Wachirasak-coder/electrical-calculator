@@ -4,23 +4,29 @@ import {webcrypto} from "node:crypto";
 globalThis.crypto ??= webcrypto;
 const {Account,default:worker}=await import("../worker/account.js");
 
-function environment(){
+function environment(enabled=true){
   const accounts=new Map();
-  return {ACCOUNTS:{
+  return {AUTH_ENABLED:enabled?"true":undefined,testAccounts:accounts,ACCOUNTS:{
     idFromName:name=>name,
     get:id=>{
       if(!accounts.has(id)){
         const values=new Map();
+        let transactionQueue=Promise.resolve();
         const storage={get:key=>Promise.resolve(values.get(key)),put:(key,value)=>{values.set(key,value);return Promise.resolve();},
-          delete:key=>{values.delete(key);return Promise.resolve();}};
+          delete:key=>{values.delete(key);return Promise.resolve();},
+          transaction:callback=>{
+            const result=transactionQueue.then(()=>callback(storage));
+            transactionQueue=result.catch(()=>{});
+            return result;
+          }};
         accounts.set(id,new Account({storage}));
       }
       return accounts.get(id);
     },
   },ASSETS:{fetch:()=>new Response("asset")}};
 }
-const request=(path,method="GET",body,cookie)=>new Request(`https://example.test${path}`,{
-  method,headers:{...(body?{"Content-Type":"application/json",Origin:"https://example.test"}:{}),...(cookie?{Cookie:cookie}:{})},
+const request=(path,method="GET",body,cookie,ip)=>new Request(`https://example.test${path}`,{
+  method,headers:{...(body?{"Content-Type":"application/json",Origin:"https://example.test"}:{}),...(cookie?{Cookie:cookie}:{}),...(ip?{"CF-Connecting-IP":ip}:{})},
   body:body?JSON.stringify(body):undefined,
 });
 
@@ -37,11 +43,34 @@ test("accounts save records separately and sessions can be revoked",async()=>{
   assert.equal((await worker.fetch(request("/api/saved"),env)).status,401);
   assert.equal((await worker.fetch(request("/api/logout","POST",null,aliceCookie),env)).status,200);
   assert.equal((await worker.fetch(request("/api/me","GET",null,aliceCookie),env)).status,401);
-  assert.equal((await worker.fetch(request("/api/login","POST",{email:"alice@example.test",password:"wrong-password-12"}),env)).status,401);
-  const secondDevice=await worker.fetch(request("/api/login","POST",{email:"alice@example.test",password:"very-long-passphrase-1"}),env);
+  assert.equal((await worker.fetch(request("/api/login","POST",{email:"alice@example.test",password:"wrong-password-12"},null,"203.0.113.1"),env)).status,401);
+  assert.equal((await worker.fetch(request("/api/login","POST",{email:"alice@example.test",password:"very-long-passphrase-1"},null,"203.0.113.1"),env)).status,429);
+  const secondDevice=await worker.fetch(request("/api/login","POST",{email:"alice@example.test",password:"very-long-passphrase-1"},null,"203.0.113.2"),env);
   assert.equal(secondDevice.status,200);
   const secondCookie=secondDevice.headers.get("Set-Cookie").split(";")[0];
   assert.equal((await (await worker.fetch(request("/api/saved","GET",null,secondCookie),env)).json()).records.length,1);
+});
+
+test("concurrent signup creates one account and only one valid session",async()=>{
+  const env=environment();
+  const email="race@example.test";
+  const requests=["first-long-password","second-long-password"].map(password=>
+    worker.fetch(request("/api/signup","POST",{email,password}),env));
+  const responses=await Promise.all(requests);
+  assert.deepEqual(responses.map(response=>response.status).sort(),[200,409]);
+  const winner=responses.find(response=>response.status===200);
+  const cookie=winner.headers.get("Set-Cookie").split(";")[0];
+  assert.equal((await worker.fetch(request("/api/me","GET",null,cookie),env)).status,200);
+  const account=[...env.testAccounts.values()][0];
+  const profile=await account.storage.get("user");
+  await account.storage.put("user",{...profile,id:crypto.randomUUID()});
+  assert.equal((await worker.fetch(request("/api/me","GET",null,cookie),env)).status,401);
+});
+
+test("account API is disabled unless explicitly enabled",async()=>{
+  const env=environment(false);
+  assert.equal((await worker.fetch(request("/api/signup","POST",{
+    email:"off@example.test",password:"long-password-123"}),env)).status,503);
 });
 
 test("account API rejects cross-origin writes",async()=>{
