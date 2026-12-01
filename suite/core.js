@@ -110,9 +110,17 @@ export function cableSizing(input, data) {
   const ambient = ambientTable.find(row => temperature >= row.tmin && temperature <= row.tmax);
   const ca = Number(type.insulation === "XLPE" ? ambient?.xlpe90 : ambient?.pvc70);
   if (!ambient || !Number.isFinite(ca) || ca <= 0) throw new Error("อุณหภูมินี้ไม่มีตัวคูณที่รองรับ");
-  const grouping = circuits === 1 ? {cg:1,table:"5-8"} : data.cg.find(row =>
-    row.group === input.group && row.cores === input.cores && Number(row.ncirc) === circuits);
-  if (!grouping) throw new Error("จำนวนวงจรนี้ไม่มีตัวคูณรวมกลุ่มที่รองรับ");
+  const isTray = String(input.group).startsWith("G7");
+  const trayCount = isTray ? Number(input.trayCount ?? 1) : null;
+  if (isTray && ![1,2,3].includes(trayCount)) throw new Error("เลือกจำนวนรางเคเบิล 1–3 ราง");
+  const grouping = isTray
+    ? data.cg.find(row => row.group === input.group && row.cores === input.cores &&
+      Number(row.ncirc) === circuits && Number(row.tray) === trayCount)
+    : circuits === 1 ? {cg:1,table:"5-8"} : data.cg.find(row =>
+      row.group === input.group && row.cores === input.cores && Number(row.ncirc) === circuits);
+  if (!grouping) throw new Error(isTray
+    ? "ไม่มีตัวคูณรวมกลุ่มสำหรับจำนวนวงจรและจำนวนรางที่เลือก"
+    : "จำนวนวงจรนี้ไม่มีตัวคูณรวมกลุ่มที่รองรับ");
   const cg = Number(grouping.cg);
   const rows = data.ampacity.filter(row =>
     row.spec === type.spec && row.group === input.group &&
@@ -139,7 +147,7 @@ export function cableSizing(input, data) {
   if (!candidate) throw new Error("ไม่มีขนาดสายในชุดข้อมูลที่ผ่านทุกเงื่อนไข");
   return {
     ...candidate, current, ca, cg, phase, type:type.name, group:group.id,
-    cores:input.cores, temperature, circuits, drop: input.checkDrop ? drop : null,
+    cores:input.cores, temperature, circuits, trayCount, drop: input.checkDrop ? drop : null,
     source:`${EDITION} ตาราง ${candidate.table}, ${group.medium === "ground" ? "5-44" : "5-43"}, ${grouping.table || "5-8"}`,
   };
 }
@@ -265,7 +273,7 @@ export function powerFactor(input, data) {
   const step = positive(input.step, "ขนาดสเต็ป");
   if (target < before) throw new Error("PF เป้าหมายต้องไม่น้อยกว่า PF เดิม");
   const required = power * (Math.tan(Math.acos(before)) - Math.tan(Math.acos(target)));
-  const steps = Math.ceil(required / step - 1e-12);
+  const steps = required <= 0 ? 0 : Math.ceil(required / step - 1e-12);
   const installed = steps * step;
   const remaining = power * Math.tan(Math.acos(before)) - installed;
   const actual = power / Math.sqrt(power * power + remaining * remaining);
@@ -277,7 +285,7 @@ export function powerFactor(input, data) {
     phase:3,current:designCurrent,temperature:input.temperature,
     circuits:1,group:input.group,type:input.type,cores:input.cores,checkDrop:false,
   }, data) : null;
-  const switchRating = data.breakers.map(Number).sort((a,b)=>a-b).find(value=>value>=designCurrent) || null;
+  const switchRating = steps ? data.breakers.map(Number).sort((a,b)=>a-b).find(value=>value>=designCurrent) || null : null;
   const detuning = finite(input.detuning || 0, "เปอร์เซ็นต์รีแอกเตอร์");
   if (![0,7,14].includes(detuning)) throw new Error("เลือกรีแอกเตอร์ 0, 7 หรือ 14%");
   const capacitorVoltage = detuning ? voltage / (1 - detuning / 100) : voltage;
