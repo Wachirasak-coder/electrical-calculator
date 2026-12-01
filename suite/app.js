@@ -176,7 +176,9 @@ function resultHtml(id,result,unit="SI") {
     rows=[["ระบบ",result.motorType==="dc"?"DC":`${result.phase} เฟส`],["FLC",`${number(result.flc)} A`],["กระแสเลือกสาย 1.25 × FLC",`${number(result.conductorCurrent)} A`],
       ["Iz",`${number(result.cable.iz)} A`],["โอเวอร์โหลดตามตัวคูณ",`${number(result.relay)} A`],
       ["ตัวคูณอุปกรณ์ป้องกัน ตาราง 6-3",`${number(result.protectionFactor*100)}% FLC`],
-      ["เพดานอุปกรณ์ป้องกัน",`${number(result.maxShortCircuitDevice)} A`]];
+      ["เพดานอุปกรณ์ป้องกัน",`${number(result.maxShortCircuitDevice)} A`],
+      ["พิกัดมาตรฐานไม่เกินเพดาน",result.conservativeDevice?`${number(result.conservativeDevice)} A`:"ไม่มีในชุดข้อมูล"],
+      ["พิกัดมาตรฐานถัดไป · ตรวจข้อ 6.3.21",result.nextStandardDevice?`${number(result.nextStandardDevice)} A`:"ไม่มีในชุดข้อมูล"]];
     if (result.starLeadCurrent) rows.push(["กระแสสายสตาร์–เดลตา",`${number(result.starLeadCurrent)} A`]);
     if (result.starLeadCable) rows.push(["สายสตาร์–เดลตา",areaText(result.starLeadCable.size,unit)]);
     if (result.otherMotors.length) rows.push(["มอเตอร์เพิ่มเติม",`${result.otherMotors.length} ตัว`]);
