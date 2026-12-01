@@ -1,4 +1,5 @@
 import {EDITION, SERVICE_LIMITS, MOTOR_DEVICE_FACTORS, cableSizing, breakerSizing, voltageDrop, grounding, motorCircuit, powerFactor} from "./core.js";
+import {currentUser,signIn,signUp,signOut,saveCloud,listCloud,deleteCloud} from "./account.js";
 
 const tools = [
   {id:"cable",title:"ขนาดสายไฟ",english:"Cable Sizing",summary:"เลือกหน้าตัดจากพิกัดกระแสหลังปรับอุณหภูมิและการรวมกลุ่ม"},
@@ -81,6 +82,7 @@ const check = (name,label) => `<label class="check"><input type="checkbox" name=
 const sizes = [];
 let data;
 let latest = null;
+let pendingRecord = null;
 
 const phase = (value=3) => select("phase","ระบบ",[[1,"1 เฟส"],[3,"3 เฟส"]],value);
 const commonCable = () => [
@@ -222,7 +224,7 @@ function renderCalculator(id) {
     <div class="work"><section class="panel"><h2>ข้อมูลวงจร</h2><form id="calc-form">${formFields(id)}
     <div class="actions"><button type="submit">คำนวณ</button><button class="secondary" type="reset">คืนค่าเริ่มต้น</button>
       <button class="secondary" type="button" id="units" aria-label="สลับระบบหน่วย">หน่วย SI · เปลี่ยนเป็น US</button>
-      <button class="secondary" type="button" id="save" disabled>บันทึกในเครื่อง</button>
+      <button class="secondary" type="button" id="save" disabled>บันทึกในบัญชี</button>
       <button class="secondary" type="button" id="print" disabled>พิมพ์ / PDF</button></div></form></section>
     <section class="panel result" aria-live="polite"><h2>ผลคำนวณ</h2><div id="result">กรอกข้อมูลแล้วกดคำนวณ</div></section></div>`;
   const form=document.querySelector("#calc-form");
@@ -261,24 +263,32 @@ function renderCalculator(id) {
       save.disabled=true;print.disabled=true;
     }
   });
-  save.addEventListener("click",()=>{
+  save.addEventListener("click",async()=>{
     if(!latest)return;
     try {
-      const records=JSON.parse(localStorage.getItem("electrical-suite-records")||"[]");
-      records.unshift(latest);
-      localStorage.setItem("electrical-suite-records",JSON.stringify(records.slice(0,100)));
+      const user=await currentUser();
+      if(!user){pendingRecord=latest;location.hash="account";return;}
+      await saveCloud(latest);
       save.textContent="บันทึกแล้ว";
-    } catch { output.insertAdjacentHTML("beforeend",'<p class="error">บันทึกในเบราว์เซอร์ไม่สำเร็จ</p>'); }
+    } catch(error) { output.insertAdjacentHTML("beforeend",`<p class="error">${escapeHtml(error.message)}</p>`); }
   });
   print.addEventListener("click",()=>{if(latest)window.print();});
 }
-function renderSaved() {
-  let records=[];
-  try { records=JSON.parse(localStorage.getItem("electrical-suite-records")||"[]"); } catch {}
-  app.innerHTML=pageHeading("รายการที่บันทึก","ข้อมูลเก็บในเบราว์เซอร์เครื่องนี้")+
-    (records.length ? `<div class="grid">${records.map((record,index)=>`<button class="card saved" data-index="${index}">
+async function renderSaved() {
+  app.innerHTML=pageHeading("รายการที่บันทึก","กำลังโหลดข้อมูลในบัญชี…");
+  let entries;
+  try {
+    const user=await currentUser();
+    if(!user){location.hash="account";return;}
+    entries=(await listCloud()).records;
+  } catch(error){app.innerHTML=`<p class="error">${escapeHtml(error.message)}</p>`;return;}
+  if(location.hash!=="#saved")return;
+  const records=entries.map(entry=>entry.record);
+  app.innerHTML=pageHeading("รายการที่บันทึก","ข้อมูลในบัญชีของคุณ เปิดจากอุปกรณ์อื่นได้หลังเข้าสู่ระบบ")+
+    (records.length ? `<div class="grid">${records.map((record,index)=>`<div class="card"><button class="saved" data-index="${index}">
       <h3>${escapeHtml(tools.find(t=>t.id===record.id)?.title||record.id)}</h3>
-      <p>${escapeHtml(new Date(record.savedAt).toLocaleString("th-TH"))}</p></button>`).join("")}</div>`:"<p>ยังไม่มีรายการที่บันทึก</p>");
+      <p>${escapeHtml(new Date(record.savedAt).toLocaleString("th-TH"))}</p></button>
+      <button class="secondary remove-saved" data-index="${index}" type="button">ลบรายการ</button></div>`).join("")}</div>`:"<p>ยังไม่มีรายการที่บันทึก</p>");
   document.querySelectorAll(".saved").forEach(button=>button.addEventListener("click",()=>{
     const record=records[Number(button.dataset.index)];
     history.replaceState(null,"","#"+record.id);
@@ -293,6 +303,41 @@ function renderSaved() {
     if(record.unitSystem==="US")form.querySelector("#units").click();
     form.requestSubmit();
   }));
+  document.querySelectorAll(".remove-saved").forEach(button=>button.addEventListener("click",async()=>{
+    try{await deleteCloud(entries[Number(button.dataset.index)].id);renderSaved();}
+    catch(error){app.insertAdjacentHTML("beforeend",`<p class="error">${escapeHtml(error.message)}</p>`);}
+  }));
+}
+async function renderAccount(){
+  app.innerHTML=pageHeading("บัญชีผู้ใช้","กำลังตรวจสถานะบัญชี…");
+  try {
+    const user=await currentUser();
+    if(location.hash!=="#account")return;
+    if(user){
+      app.innerHTML=pageHeading("บัญชีผู้ใช้",`เข้าสู่ระบบเป็น ${escapeHtml(user.email)}`)+
+        '<p><a class="button" href="#saved">เปิดรายการที่บันทึก</a></p><button id="logout" type="button">ออกจากระบบ</button>';
+      document.querySelector("#logout").addEventListener("click",async()=>{
+        try{await signOut();renderAccount();}catch(error){app.insertAdjacentHTML("beforeend",`<p class="error">${escapeHtml(error.message)}</p>`);}
+      });
+      return;
+    }
+    app.innerHTML=pageHeading("บัญชีผู้ใช้","สมัครหรือเข้าสู่ระบบเพื่อบันทึกงานข้ามเครื่อง")+
+      `<form id="account-form" class="panel"><label><span>อีเมล</span><input name="email" type="email" autocomplete="email" required></label>
+      <label><span>รหัสผ่านอย่างน้อย 12 ตัวอักษร</span><input name="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required></label>
+      <div class="actions"><button type="submit" name="action" value="login">เข้าสู่ระบบ</button>
+      <button type="submit" name="action" value="signup" class="secondary">สมัครบัญชี</button></div><p id="account-message" role="status"></p></form>`;
+    const form=document.querySelector("#account-form");
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();
+      const button=event.submitter;
+      const email=form.elements.email.value,password=form.elements.password.value;
+      try{
+        await (button.value==="signup"?signUp:signIn)(email,password);
+        if(pendingRecord){await saveCloud(pendingRecord);pendingRecord=null;}
+        location.hash="saved";
+      }catch(error){document.querySelector("#account-message").textContent=error.message;}
+    });
+  }catch(error){app.innerHTML=`<p class="error">${escapeHtml(error.message)}</p>`;}
 }
 const dataPages=[
   ["cable-types","ชนิดสาย","cable_types",["name","spec","insulation"]],
@@ -409,6 +454,7 @@ function render() {
   else if(path.startsWith("data/"))renderDataPage(path.slice(5));
   else if(path==="standards")renderStandards();
   else if(path==="saved")renderSaved();
+  else if(path==="account")renderAccount();
   else if(tools.some(item=>item.id===path))renderCalculator(path);
   else renderHome();
   window.scrollTo(0,0);
