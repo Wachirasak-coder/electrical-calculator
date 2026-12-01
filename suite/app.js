@@ -12,6 +12,7 @@ const app = document.querySelector("#app");
 const number = (value, digits=2) => Number(value).toLocaleString("th-TH", {maximumFractionDigits:digits});
 const escapeHtml = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const field = (name,label,value,step="any") => `<label><span>${label}</span><input type="number" name="${name}" value="${value}" step="${step}" required></label>`;
+const textField = (name,label) => `<label><span>${label}</span><input type="text" name="${name}" value=""></label>`;
 const select = (name,label,options,selected) => `<label><span>${label}</span><select name="${name}">${options.map(([value,text]) => `<option value="${escapeHtml(value)}" ${String(value)===String(selected)?"selected":""}>${escapeHtml(text)}</option>`).join("")}</select></label>`;
 const check = (name,label) => `<label class="check"><input type="checkbox" name="${name}"><span>${label}</span></label>`;
 const sizes = [];
@@ -46,14 +47,25 @@ function formFields(id) {
     field("reactance","รีแอกแตนซ์ X (Ω/km)",0.08)+field("limit","ขีดจำกัด (%)",5);
   if (id==="grounding") return field("rating","พิกัดเบรกเกอร์ (A)",100)+
     field("circuitSize","ขนาดสายวงจร (mm²)",50)+field("serviceSize","ขนาดสายประธานต่อชุด (mm²)",240)+
-    field("sets","ชุดขนานต่อเฟส",1,1)+check("checkThermal","ตรวจความร้อนเมื่อเกิดกระแสผิดพร่อง")+
-    field("fault","กระแสผิดพร่อง (A)",10000)+field("time","เวลาตัด (s)",0.2)+field("k","ค่า k",115);
+    field("sets","ชุดขนานต่อเฟส",1,1)+check("motorCircuit","วงจรมอเตอร์ ให้ใช้พิกัดโอเวอร์โหลดเลือกสายดิน")+
+    field("overloadRating","พิกัดโอเวอร์โหลด (A)",80)+
+    check("checkThermal","ตรวจความร้อนเมื่อเกิดกระแสผิดพร่อง")+
+    field("fault","กระแสผิดพร่อง (A)",10000)+field("time","เวลาตัด (s)",0.2)+field("k","ค่า k",115)+
+    check("checkRod","ประเมินความต้านทานหลักดินเดี่ยว")+
+    field("resistivity","ความต้านทานจำเพาะดิน (Ω·m)",100)+
+    field("rodLength","ความยาวหลักดิน (m)",2.4)+
+    field("rodDiameter","เส้นผ่านศูนย์กลางหลักดิน (mm)",16);
   if (id==="motor") return field("power","กำลังขาออก (kW)",22)+field("voltage","แรงดัน 3 เฟส (V)",400)+
     field("flc","FLC จากป้ายพิกัด (A), 0 เพื่อคำนวณ",0)+field("efficiency","ประสิทธิภาพ (0–1)",0.9)+
     field("pf","เพาเวอร์แฟกเตอร์",0.85)+select("start","วิธีสตาร์ต",[["dol","DOL"],["star-delta","Star–Delta"]],"dol")+
+    textField("otherMotors","FLC มอเตอร์อื่น (A) คั่นด้วยจุลภาค")+
     field("overloadFactor","ตัวคูณตั้งโอเวอร์โหลด",1.25)+field("protectionFactor","ตัวคูณอุปกรณ์ป้องกันลัดวงจร",2.5)+commonCable();
   return field("power","กำลังไฟฟ้า (kW)",100)+field("voltage","แรงดัน 3 เฟส (V)",400)+
     field("before","PF เดิม",0.72)+field("target","PF เป้าหมาย",0.95)+field("step","ขนาดต่อสเต็ป (kvar)",50)+
+    select("detuning","รีแอกเตอร์",[["0","ไม่ใช้"],["7","7%"],["14","14%"]],"0")+
+    field("capacitorVoltage","พิกัดแรงดันคาปาซิเตอร์ (V)",440)+
+    field("multiplier","ตัวคูณกระแสสายและสวิตช์",1.35)+
+    field("penaltyRate","อัตราค่า PF (บาท/kvar), 0 เพื่อข้าม",0)+
     select("type","ชนิดสาย",data.cable_types.filter(row=>row.material==="copper").map(row=>[row.name,row.name]),"IEC 01 (THW)")+
     select("group","กลุ่มติดตั้ง",data.groups.map(row=>[row.id,`${row.id} · ${row.title}`]),"G2")+
     select("cores","จำนวนแกน",[["singleCore","แกนเดี่ยว"],["multiCore","หลายแกน"]],"singleCore")+
@@ -86,12 +98,15 @@ function resultHtml(id,result) {
     rows=[["สายดินของบริภัณฑ์",`${number(result.equipmentSize)} mm²`],["สายต่อหลักดิน",`${number(result.electrodeSize)} mm²`],
       ["ขนาดสายประธานเทียบตาราง",`${number(result.effectiveServiceSize)} mm²`]];
     if (result.thermal) rows.push(["ขั้นต่ำจาก I√t/k",`${number(result.thermal.required)} mm² · ${result.thermal.pass?"ผ่าน":"ไม่ผ่าน"}`]);
+    if (result.rod) rows.push(["หลักดินเดี่ยว (ประมาณ)",`${number(result.rod.ohms)} Ω · ${result.rod.pass?"ไม่เกิน 5 Ω":"เกิน 5 Ω"}`]);
   } else if (id==="motor") {
     answer=`${number(result.cable.size)} mm²`;
     rows=[["FLC",`${number(result.flc)} A`],["กระแสเลือกสาย 1.25 × FLC",`${number(result.conductorCurrent)} A`],
       ["Iz",`${number(result.cable.iz)} A`],["โอเวอร์โหลดตามตัวคูณ",`${number(result.relay)} A`],
       ["เพดานอุปกรณ์ป้องกันตามตัวคูณ",`${number(result.maxShortCircuitDevice)} A`]];
     if (result.starLeadCurrent) rows.push(["กระแสสายสตาร์–เดลตา",`${number(result.starLeadCurrent)} A`]);
+    if (result.starLeadCable) rows.push(["สายสตาร์–เดลตา",`${number(result.starLeadCable.size)} mm²`]);
+    if (result.otherMotors.length) rows.push(["มอเตอร์เพิ่มเติม",`${result.otherMotors.length} ตัว`]);
   } else {
     answer=`${number(result.installed)} kvar`;
     rows=[["Qc ที่คำนวณ",`${number(result.required)} kvar`],["จำนวนสเต็ป",`${result.steps}`],
@@ -99,6 +114,9 @@ function resultHtml(id,result) {
       ["กระแสออกแบบสาย 135%",`${number(result.designCurrent)} A`],
       ["สายป้อน",result.cable?`${number(result.cable.size)} mm²`:"ไม่ต้องติดตั้ง"],
       ["พิกัดสวิตช์ขั้นต้น",result.switchRating?`${number(result.switchRating)} A`:"ไม่มีพิกัดในชุดข้อมูล"]];
+    rows.push(["แรงดันคาปาซิเตอร์ที่ต้องรองรับ",`${number(result.capacitorVoltage)} V · ${result.voltagePass?"ผ่าน":"พิกัดที่เลือกต่ำเกิน"}`]);
+    if(result.penaltyRate>0) rows.push(["ค่า PF ก่อน/หลัง (ประมาณ)",`${number(result.chargeBefore)} / ${number(result.chargeAfter)} บาทต่อเดือน`],
+      ["ประหยัด (ประมาณ)",`${number(result.savings)} บาทต่อเดือน`]);
   }
   return `<p class="ok">คำนวณแล้ว</p><strong class="answer">${answer}</strong>${table(rows)}
     <p class="source">ที่มา ${escapeHtml(result.source)}</p>${extra}`;
@@ -144,6 +162,8 @@ function renderCalculator(id) {
     const input=Object.fromEntries(new FormData(form));
     input.checkDrop=form.elements.checkDrop?.checked||false;
     input.checkThermal=form.elements.checkThermal?.checked||false;
+    input.checkRod=form.elements.checkRod?.checked||false;
+    input.motorCircuit=form.elements.motorCircuit?.checked||false;
     try {
       const method={cable:cableSizing,breaker:breakerSizing,voltage:voltageDrop,
         grounding,motor:motorCircuit,pf:powerFactor}[id];

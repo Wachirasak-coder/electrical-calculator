@@ -39,10 +39,12 @@ test("grounding distinguishes equipment earth and electrode conductor",()=>{
   const result=grounding({
     rating:100,circuitSize:50,serviceSize:240,sets:1,
     checkThermal:true,fault:10000,time:0.2,k:115,
+    checkRod:true,resistivity:100,rodLength:2.4,rodDiameter:16,
   },data);
   assert.ok(result.equipmentSize>0);
   assert.ok(result.electrodeSize>0);
   assert.ok(result.thermal.required>0);
+  assert.ok(result.rod.ohms>5);
 });
 
 test("motor uses 125 percent of full-load current for the supply cable",()=>{
@@ -53,6 +55,16 @@ test("motor uses 125 percent of full-load current for the supply cable",()=>{
   },data);
   assert.equal(result.conductorCurrent,37.5);
   assert.ok(Math.abs(result.starLeadCurrent-30/Math.sqrt(3))<1e-9);
+  assert.ok(result.starLeadCable.size>0);
+});
+
+test("several motors use 125 percent of the largest FLC plus the others",()=>{
+  const result=motorCircuit({
+    power:15,voltage:400,flc:30,otherMotors:"20, 10",efficiency:0.9,pf:0.85,
+    start:"dol",overloadFactor:1.25,protectionFactor:2.5,
+    type:"IEC 01 (THW)",group:"G2",cores:"singleCore",temperature:40,circuits:1,
+  },data);
+  assert.equal(result.conductorCurrent,67.5);
 });
 
 test("power-factor bank rounds up to a whole number of steps",()=>{
@@ -63,4 +75,14 @@ test("power-factor bank rounds up to a whole number of steps",()=>{
   assert.ok(result.steps>0);
   assert.equal(result.installed,result.steps*10);
   assert.ok(result.cable.size>0);
+});
+
+test("detuning checks capacitor voltage and user-entered PF rate",()=>{
+  const result=powerFactor({
+    power:100,voltage:400,before:0.72,target:0.95,step:10,
+    detuning:7,capacitorVoltage:440,multiplier:1.35,penaltyRate:56.07,
+    type:"IEC 01 (THW)",group:"G2",cores:"singleCore",temperature:40,
+  },data);
+  assert.ok(result.voltagePass);
+  assert.ok(result.chargeBefore>result.chargeAfter);
 });

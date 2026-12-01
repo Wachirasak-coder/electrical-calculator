@@ -139,7 +139,8 @@ export function grounding(input, data) {
   const serviceSize = positive(input.serviceSize, "ขนาดสายประธาน");
   const sets = positive(input.sets, "จำนวนชุดขนาน");
   if (!Number.isInteger(sets)) throw new Error("จำนวนชุดขนานต้องเป็นจำนวนเต็ม");
-  const equipment = data.pe_breaker.find(row => rating <= Number(row.breakerRating));
+  const earthRating = input.motorCircuit ? positive(input.overloadRating, "พิกัดโอเวอร์โหลด") : rating;
+  const equipment = data.pe_breaker.find(row => earthRating <= Number(row.breakerRating));
   if (!equipment) throw new Error("ไม่มีตารางสายดินของบริภัณฑ์สำหรับพิกัดนี้");
   const equipmentSize = Math.min(Number(equipment.earthingSize), circuitSize);
   const effectiveServiceSize = serviceSize * sets;
@@ -154,9 +155,19 @@ export function grounding(input, data) {
     const k = positive(input.k, "ค่า k");
     thermal = {required:fault * Math.sqrt(time) / k, pass:equipmentSize >= fault * Math.sqrt(time) / k};
   }
+  let rod = null;
+  if (input.checkRod) {
+    const resistivity = positive(input.resistivity, "ความต้านทานจำเพาะดิน");
+    const rodLength = positive(input.rodLength, "ความยาวหลักดิน");
+    const rodDiameter = positive(input.rodDiameter, "เส้นผ่านศูนย์กลางหลักดิน") / 1000;
+    if (rodDiameter >= rodLength) throw new Error("เส้นผ่านศูนย์กลางหลักดินต้องเล็กกว่าความยาว");
+    const ohms = resistivity / (2 * Math.PI * rodLength) *
+      (Math.log(4 * rodLength / rodDiameter) - 1);
+    rod = {ohms, pass:ohms <= 5, resistivity, rodLength, rodDiameter};
+  }
   return {rating, circuitSize, equipmentSize, serviceSize, sets,
-    effectiveServiceSize, electrodeSize:Number(electrode.earthingSize), thermal,
-    source:`${EDITION} ตารางสายดินของชุดข้อมูลโครงการ; IEC 60364-5-54 สำหรับ S ≥ I√t/k`};
+    effectiveServiceSize, electrodeSize:Number(electrode.earthingSize), thermal, rod,
+    source:`${EDITION} ตารางสายดินของชุดข้อมูลโครงการ; IEC 60364-5-54 สำหรับ S ≥ I√t/k; IEEE 142 สำหรับหลักดินเดี่ยว`};
 }
 
 export function motorCircuit(input, data) {
@@ -166,7 +177,11 @@ export function motorCircuit(input, data) {
   const pf = fraction(input.pf, "เพาเวอร์แฟกเตอร์");
   const flc = Number(input.flc) > 0 ? positive(input.flc, "FLC") :
     power * 1000 / (Math.sqrt(3) * voltage * efficiency * pf);
-  const conductorCurrent = 1.25 * flc;
+  const otherMotors = String(input.otherMotors || "").trim()
+    ? String(input.otherMotors).split(",").map(value => positive(value.trim(), "FLC มอเตอร์อื่น"))
+    : [];
+  const currents = [flc, ...otherMotors].sort((a,b)=>b-a);
+  const conductorCurrent = 1.25 * currents[0] + currents.slice(1).reduce((sum,value)=>sum+value,0);
   const cable = cableSizing({
     phase:3,current:conductorCurrent,temperature:input.temperature,
     circuits:input.circuits,group:input.group,type:input.type,
@@ -175,8 +190,13 @@ export function motorCircuit(input, data) {
   const relay = flc * positive(input.overloadFactor || 1.25, "ตัวคูณโอเวอร์โหลด");
   const maxShortCircuitDevice = flc * positive(input.protectionFactor || 2.5, "ตัวคูณอุปกรณ์ป้องกัน");
   const starLeadCurrent = input.start === "star-delta" ? flc / Math.sqrt(3) : null;
-  return {flc, conductorCurrent, cable, relay, maxShortCircuitDevice,
-    starLeadCurrent, source:`${EDITION} วงจรมอเตอร์; ค่าสัมประสิทธิ์อุปกรณ์ป้องกันที่ผู้ใช้เลือกต้องตรวจจากตาราง 6-3`};
+  const starLeadCable = starLeadCurrent ? cableSizing({
+    phase:3,current:starLeadCurrent,temperature:input.temperature,
+    circuits:2,group:input.group,type:input.type,cores:input.cores,checkDrop:false,
+  }, data) : null;
+  return {flc, otherMotors, conductorCurrent, cable, relay, maxShortCircuitDevice,
+    starLeadCurrent, starLeadCable,
+    source:`${EDITION} วงจรมอเตอร์; ค่าสัมประสิทธิ์อุปกรณ์ป้องกันที่ผู้ใช้เลือกต้องตรวจจากตาราง 6-3`};
 }
 
 export function powerFactor(input, data) {
@@ -192,12 +212,27 @@ export function powerFactor(input, data) {
   const remaining = power * Math.tan(Math.acos(before)) - installed;
   const actual = power / Math.sqrt(power * power + remaining * remaining);
   const current = installed * 1000 / (Math.sqrt(3) * voltage);
-  const designCurrent = current * 1.35;
+  const multiplier = positive(input.multiplier || 1.35, "ตัวคูณสายและสวิตช์");
+  if (multiplier < 1.35) throw new Error("ตัวคูณสายและสวิตช์ต้องไม่น้อยกว่า 1.35");
+  const designCurrent = current * multiplier;
   const cable = steps ? cableSizing({
     phase:3,current:designCurrent,temperature:input.temperature,
     circuits:1,group:input.group,type:input.type,cores:input.cores,checkDrop:false,
   }, data) : null;
   const switchRating = data.breakers.map(Number).sort((a,b)=>a-b).find(value=>value>=designCurrent) || null;
+  const detuning = finite(input.detuning || 0, "เปอร์เซ็นต์รีแอกเตอร์");
+  if (![0,7,14].includes(detuning)) throw new Error("เลือกรีแอกเตอร์ 0, 7 หรือ 14%");
+  const capacitorVoltage = detuning ? voltage / (1 - detuning / 100) : voltage;
+  const ratedVoltage = positive(input.capacitorVoltage || voltage, "พิกัดแรงดันคาปาซิเตอร์");
+  const voltagePass = ratedVoltage >= capacitorVoltage;
+  const penaltyRate = finite(input.penaltyRate || 0, "อัตราค่า PF");
+  if (penaltyRate < 0) throw new Error("อัตราค่า PF ต้องไม่ติดลบ");
+  const originalReactive = power * Math.tan(Math.acos(before));
+  const allowance = power * 0.6197;
+  const chargeBefore = Math.floor(Math.max(0,originalReactive - allowance) + 0.5) * penaltyRate;
+  const chargeAfter = Math.floor(Math.max(0,remaining - allowance) + 0.5) * penaltyRate;
   return {required,steps,installed,actual,leading:remaining<0,current,designCurrent,
-    cable,switchRating,source:`${EDITION} ข้อ 6.5.4; Qc = P(tanφ1 − tanφ2)`};
+    cable,switchRating,detuning,capacitorVoltage,ratedVoltage,voltagePass,
+    penaltyRate,chargeBefore,chargeAfter,savings:chargeBefore-chargeAfter,
+    source:`${EDITION} ข้อ 6.5.4; Qc = P(tanφ1 − tanφ2); ค่า PF ประมาณจากเกณฑ์ 61.97% และอัตราที่ผู้ใช้กรอก`};
 }
