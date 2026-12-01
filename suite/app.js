@@ -1,4 +1,4 @@
-import {EDITION, cableSizing, breakerSizing, voltageDrop, grounding, motorCircuit, powerFactor} from "./core.js";
+import {EDITION, SERVICE_LIMITS, MOTOR_DEVICE_FACTORS, cableSizing, breakerSizing, voltageDrop, grounding, motorCircuit, powerFactor} from "./core.js";
 
 const tools = [
   {id:"cable",title:"ขนาดสายไฟ",english:"Cable Sizing",summary:"เลือกหน้าตัดจากพิกัดกระแสหลังปรับอุณหภูมิและการรวมกลุ่ม"},
@@ -96,12 +96,12 @@ function formFields(id) {
     check("checkDrop","ตรวจแรงดันตกพร้อมเลือกขนาดสาย")+
     field("voltage","แรงดัน (V)",400)+field("length","ความยาวทางเดียว (m)",50)+
     field("pf","เพาเวอร์แฟกเตอร์",0.85)+field("limit","ขีดจำกัดแรงดันตก (%)",5);
-  if (id==="breaker") return field("ib","กระแสออกแบบ Ib (A)",100)+field("iz","พิกัดกระแสสาย Iz (A)",117)+
+  if (id==="breaker") return phase()+field("ib","กระแสออกแบบ Ib (A)",100)+field("iz","พิกัดกระแสสาย Iz (A)",117)+
     field("size","หน้าตัดสายทองแดง (mm²)",50)+
     select("circuit","ประเภทวงจร",[["branch","วงจรย่อย"],["feeder","สายป้อน"],["multioutlet","วงจรหลายเต้ารับ"],["service","จุดรับไฟ"]],"branch")+
     field("fault","กระแสลัดวงจรที่จุดติดตั้ง (kA)",6)+field("capacity","พิกัดตัดกระแส (kA)",10)+
     select("utility","การไฟฟ้า",[["MEA","MEA"],["PEA","PEA"]],"MEA")+
-    select("meter","มิเตอร์",[["5(15)","5(15) A"],["15(45)","15(45) A"],["30(100)","30(100) A"],["50(150)","50(150) A"]],"30(100)");
+    select("meter","มิเตอร์",[["5(15)","5(15) A"],["15(45)","15(45) A"],["30(100)","30(100) A"],["50(150)","50(150) A"],["5(100)","5(100) A"],["200","200 A"],["400","400 A"]],"30(100)");
   if (id==="voltage") return phase()+field("voltage","แรงดัน (V)",400)+field("current","กระแส (A)",50)+
     field("pf","เพาเวอร์แฟกเตอร์",0.85)+
     select("material","ตัวนำ",[["copper","ทองแดง"],["aluminium","อะลูมิเนียม"]],"copper")+
@@ -122,7 +122,9 @@ function formFields(id) {
     field("flc","FLC จากป้ายพิกัด (A), 0 เพื่อคำนวณ",0)+field("efficiency","ประสิทธิภาพ (0–1)",0.9)+
     field("pf","เพาเวอร์แฟกเตอร์",0.85)+select("start","วิธีสตาร์ต",[["dol","DOL"],["star-delta","Star–Delta"]],"dol")+
     textField("otherMotors","FLC มอเตอร์อื่น (A) คั่นด้วยจุลภาค")+
-    field("overloadFactor","ตัวคูณตั้งโอเวอร์โหลด",1.25)+field("protectionFactor","ตัวคูณอุปกรณ์ป้องกันลัดวงจร",2.5)+commonCable();
+    field("overloadFactor","ตัวคูณตั้งโอเวอร์โหลด",1.25)+
+    select("motorType","ชนิดมอเตอร์",[["polyphase","AC หลายเฟสทั่วไป"],["cage","โรเตอร์กรงกระรอก"],["synchronous","ซิงโครนัส"],["wound","โรเตอร์พันขดลวด"]],"polyphase")+
+    select("deviceType","อุปกรณ์ป้องกันลัดวงจร",[["fastFuse","ฟิวส์เร็ว"],["slowFuse","ฟิวส์หน่วงเวลา"],["instantBreaker","เบรกเกอร์ปลดทันที"],["inverseBreaker","เบรกเกอร์ผกผันเวลา"]],"inverseBreaker")+commonCable();
   return field("power","กำลังไฟฟ้า (kW)",100)+field("voltage","แรงดัน 3 เฟส (V)",400)+
     field("before","PF เดิม",0.72)+field("target","PF เป้าหมาย",0.95)+field("step","ขนาดต่อสเต็ป (kvar)",50)+
     select("detuning","รีแอกเตอร์",[["0","ไม่ใช้"],["7","7%"],["14","14%"]],"0")+
@@ -167,10 +169,11 @@ function resultHtml(id,result,unit="SI") {
     if (result.rod) rows.push(["หลักดินเดี่ยว (ประมาณ)",`${number(result.rod.ohms)} Ω · ${result.rod.pass?"ไม่เกิน 5 Ω":"เกิน 5 Ω"}`]);
   } else if (id==="motor") {
     answer=areaText(result.cable.size,unit);
-    status="ผลคำนวณเบื้องต้น · ตรวจตัวคูณกับตาราง 6-3";
+    status="คำนวณตามตาราง 6-3 · ตรวจพิกัดมาตรฐานของอุปกรณ์ก่อนเลือกติดตั้ง";
     rows=[["FLC",`${number(result.flc)} A`],["กระแสเลือกสาย 1.25 × FLC",`${number(result.conductorCurrent)} A`],
       ["Iz",`${number(result.cable.iz)} A`],["โอเวอร์โหลดตามตัวคูณ",`${number(result.relay)} A`],
-      ["เพดานอุปกรณ์ป้องกันตามตัวคูณ",`${number(result.maxShortCircuitDevice)} A`]];
+      ["ตัวคูณอุปกรณ์ป้องกัน ตาราง 6-3",`${number(result.protectionFactor*100)}% FLC`],
+      ["เพดานอุปกรณ์ป้องกัน",`${number(result.maxShortCircuitDevice)} A`]];
     if (result.starLeadCurrent) rows.push(["กระแสสายสตาร์–เดลตา",`${number(result.starLeadCurrent)} A`]);
     if (result.starLeadCable) rows.push(["สายสตาร์–เดลตา",areaText(result.starLeadCable.size,unit)]);
     if (result.otherMotors.length) rows.push(["มอเตอร์เพิ่มเติม",`${result.otherMotors.length} ตัว`]);
@@ -187,7 +190,7 @@ function resultHtml(id,result,unit="SI") {
       ["ประหยัด (ประมาณ)",`${number(result.savings)} บาทต่อเดือน`]);
   }
   const reference={cable:"ampacity",breaker:"breaker-ratings",voltage:"resistance",
-    grounding:"earthing",motor:"ampacity",pf:"factors"}[id];
+    grounding:"earthing",motor:"motor-protection",pf:"factors"}[id];
   return `<p class="${statusClass}">${status}</p><strong class="answer">${answer}</strong>${table(rows)}
     <p class="source">ที่มา ${escapeHtml(result.source)} · <a href="#data/${reference}">เปิดตารางข้อมูล</a></p>${extra}`;
 }
@@ -320,16 +323,22 @@ function renderDataPage(id) {
     return;
   }
   if(id==="service") {
-    app.innerHTML=pageHeading(title,"ข้อจำกัดของมิเตอร์แต่ละการไฟฟ้า · วสท. 2001-56 (2556) ตาราง 3-4/3-5")+
-      '<div class="table-wrap"><table><thead><tr><th>การไฟฟ้า</th><th>มิเตอร์ (A)</th><th>โหลดสูงสุด (A)</th><th>เบรกเกอร์สูงสุด (A)</th></tr></thead><tbody>'+
-      [["MEA","5(15)",10,16],["MEA","15(45)",30,50],["MEA","30(100)",75,100],["MEA","50(150)",100,125],
-       ["PEA","5(15)",12,16],["PEA","15(45)",36,50],["PEA","30(100)",80,100]]
-        .map(values=>"<tr>"+values.map(value=>`<td>${value}</td>`).join("")+"</tr>").join("")+"</tbody></table></div>";
+    const rows=Object.entries(SERVICE_LIMITS).flatMap(([utility,limits])=>
+      limits.map(row=>`<tr><td>${utility}</td><td>${row.meter}</td><td>${row.load??"—"}</td>
+      <td>${row.cu??"—"}</td><td>${row.max}</td></tr>`)).join("");
+    app.innerHTML=pageHeading(title,`${EDITION} ตาราง 3-4 และ 3-5 · ค่า PEA ตรวจจากขนาดสายและขนาดปรับตั้งเบรกเกอร์`)+
+      `<div class="table-wrap"><table><thead><tr><th>การไฟฟ้า</th><th>มิเตอร์ (A)</th>
+      <th>โหลดสูงสุด (A)</th><th>สายทองแดงขั้นต่ำ (mm²)</th><th>เบรกเกอร์สูงสุด (A)</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
     return;
   }
   if(id==="motor-protection") {
-    app.innerHTML=pageHeading(title,"กำหนดชนิดอุปกรณ์และตัวคูณตามตาราง 6-3 ที่ใช้กับโครงการ")+
-      '<p class="notice">ชุดข้อมูลนี้ยังไม่มีตาราง 6-3 ที่ตรวจยืนยันครบทุกชนิดมอเตอร์ หน้าเครื่องคำนวณจึงให้กรอกตัวคูณพร้อมแสดงค่าขั้นต้น</p>';
+    const labels={polyphase:"AC หลายเฟสทั่วไป",cage:"โรเตอร์กรงกระรอก",synchronous:"ซิงโครนัส",wound:"โรเตอร์พันขดลวด"};
+    const rows=Object.entries(MOTOR_DEVICE_FACTORS).map(([type,factors])=>
+      `<tr><td>${labels[type]}</td><td>${factors.fastFuse*100}%</td><td>${factors.slowFuse*100}%</td><td>${factors.instantBreaker*100}%</td><td>${factors.inverseBreaker*100}%</td></tr>`).join("");
+    app.innerHTML=pageHeading(title,`${EDITION} ตาราง 6-3 · ค่าสูงสุดเทียบกับ FLC`)+
+      `<div class="table-wrap"><table><thead><tr><th>ชนิดมอเตอร์</th><th>ฟิวส์เร็ว</th><th>ฟิวส์หน่วงเวลา</th><th>เบรกเกอร์ปลดทันที</th><th>เบรกเกอร์ผกผันเวลา</th></tr></thead><tbody>${rows}</tbody></table></div>`+
+      '<p class="notice">หากค่าคำนวณไม่ตรงพิกัดมาตรฐาน ให้ตรวจข้อ 6.3.21 และเงื่อนไขการสตาร์ตก่อนเลือกอุปกรณ์จริง</p>';
     return;
   }
   const records=key==="breakers"?data.breakers.map(value=>({value})):data[key];
@@ -348,7 +357,6 @@ function renderDataPage(id) {
 function renderStandards() {
   const standards=[
     {name:"วสท. 022001-22 (2564)",agency:"วสท.",category:"การติดตั้ง",scope:"การติดตั้งทางไฟฟ้าสำหรับประเทศไทย",use:"สายไฟ เบรกเกอร์ สายดิน มอเตอร์"},
-    {name:"วสท. 2001-56 (2556)",agency:"วสท.",category:"จุดรับไฟ",scope:"ตารางขีดจำกัดมิเตอร์ 3-4 และ 3-5",use:"เบรกเกอร์จุดรับไฟ"},
     {name:"IEC 60364-5-52",agency:"IEC",category:"การติดตั้ง",scope:"ระบบสายและแรงดันตก",use:"แรงดันตก"},
     {name:"IEC 60364-4-43",agency:"IEC",category:"การป้องกัน",scope:"การป้องกันกระแสเกิน",use:"เบรกเกอร์"},
     {name:"IEC 60364-5-54",agency:"IEC",category:"สายดิน",scope:"สายดินและตัวนำป้องกัน",use:"สายดิน"},
