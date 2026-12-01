@@ -35,6 +35,26 @@ test("breaker rejects a service device below fault capacity",()=>{
   },data),/พิกัดตัดกระแส/);
 });
 
+test("MEA service follows 2564 table 3-4 load and breaker limits",()=>{
+  const result=breakerSizing({phase:3,ib:30,iz:50,size:10,circuit:"service",
+    utility:"MEA",meter:"15(45)",fault:6,capacity:10},data);
+  assert.equal(result.rating,40);
+  assert.equal(result.service.max,50);
+  assert.equal(result.service.load,30);
+  assert.throws(()=>breakerSizing({phase:3,ib:31,iz:63,size:16,circuit:"service",
+    utility:"MEA",meter:"15(45)",fault:6,capacity:10},data),/โหลดเกิน/);
+});
+
+test("PEA service follows 2564 table 3-5 copper size and breaker limits",()=>{
+  const result=breakerSizing({phase:3,ib:150,iz:200,size:50,circuit:"service",
+    utility:"PEA",meter:"200",fault:6,capacity:10},data);
+  assert.equal(result.rating,160);
+  assert.equal(result.service.cu,50);
+  assert.equal(result.service.max,160);
+  assert.throws(()=>breakerSizing({phase:1,ib:10,iz:20,size:4,circuit:"service",
+    utility:"PEA",meter:"200",fault:6,capacity:10},data),/เฟส/);
+});
+
 test("grounding distinguishes equipment earth and electrode conductor",()=>{
   const result=grounding({
     rating:100,circuitSize:50,serviceSize:240,sets:1,
@@ -50,21 +70,24 @@ test("grounding distinguishes equipment earth and electrode conductor",()=>{
 test("motor uses 125 percent of full-load current for the supply cable",()=>{
   const result=motorCircuit({
     power:15,voltage:400,flc:30,efficiency:0.9,pf:0.85,
-    start:"star-delta",overloadFactor:1.25,protectionFactor:2.5,
+    start:"star-delta",overloadFactor:1.25,motorType:"polyphase",deviceType:"inverseBreaker",
     type:"IEC 01 (THW)",group:"G2",cores:"singleCore",temperature:40,circuits:1,
   },data);
   assert.equal(result.conductorCurrent,37.5);
   assert.ok(Math.abs(result.starLeadCurrent-30/Math.sqrt(3))<1e-9);
   assert.ok(result.starLeadCable.size>0);
+  assert.equal(result.protectionFactor,2.5);
+  assert.equal(result.maxShortCircuitDevice,75);
 });
 
 test("several motors use 125 percent of the largest FLC plus the others",()=>{
   const result=motorCircuit({
     power:15,voltage:400,flc:30,otherMotors:"20, 10",efficiency:0.9,pf:0.85,
-    start:"dol",overloadFactor:1.25,protectionFactor:2.5,
+    start:"dol",overloadFactor:1.25,motorType:"wound",deviceType:"slowFuse",
     type:"IEC 01 (THW)",group:"G2",cores:"singleCore",temperature:40,circuits:1,
   },data);
   assert.equal(result.conductorCurrent,67.5);
+  assert.equal(result.maxShortCircuitDevice,45);
 });
 
 test("power-factor bank rounds up to a whole number of steps",()=>{
