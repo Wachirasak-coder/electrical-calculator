@@ -21,7 +21,7 @@ jobs:
           npx --yes wrangler@4 deploy --dry-run --outdir /tmp/electrical-worker-check
       - name: Check account API in local Worker
         run: |
-          npx --yes wrangler@4 dev --local --port 8787 > /tmp/electrical-worker.log 2>&1 &
+          npx --yes wrangler@4 dev --local --port 8787 --var AUTH_ENABLED:true > /tmp/electrical-worker.log 2>&1 &
           worker_pid=$!
           trap 'kill $worker_pid 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
