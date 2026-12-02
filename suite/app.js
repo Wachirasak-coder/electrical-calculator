@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 import {EDITION, SERVICE_LIMITS, MOTOR_DEVICE_FACTORS, cableSizing, breakerSizing, voltageDrop, grounding, motorCircuit, powerFactor} from "./core.js";
 import {currentUser,signIn,signUp,signOut,saveCloud,listCloud,deleteCloud} from "./account.js";
 
@@ -489,4 +488,3 @@ try {
 } catch(error) {
   app.innerHTML=`<p class="error">${escapeHtml(error.message)}</p>`;
 }
-
