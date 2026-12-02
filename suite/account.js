@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 async function api(path,method="GET",body){
   const response=await fetch(path,{method,credentials:"same-origin",
     headers:body?{"Content-Type":"application/json"}:{},
@@ -14,4 +13,3 @@ export const signOut=()=>api("/api/logout","POST");
 export const saveCloud=record=>api("/api/saved","POST",{record});
 export const listCloud=()=>api("/api/saved");
 export const deleteCloud=id=>api(`/api/saved/${encodeURIComponent(id)}`,"DELETE");
-
