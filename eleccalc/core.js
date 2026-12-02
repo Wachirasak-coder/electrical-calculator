@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 // Engineering calculations shared by the six tools and the reference tables.
 // The existing repository dataset identifies its rows as EIT 022001-22 (2564).
 export const EDITION = "วสท. 022001-22 (2564)";
@@ -303,4 +302,3 @@ export function powerFactor(input, data) {
     penaltyRate,chargeBefore,chargeAfter,savings:chargeBefore-chargeAfter,
     source:`${EDITION} ข้อ 6.5.4; Qc = P(tanφ1 − tanφ2); ค่า PF ประมาณจากเกณฑ์ 61.97% และอัตราที่ผู้ใช้กรอก`};
 }
-
