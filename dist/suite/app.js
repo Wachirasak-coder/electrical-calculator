@@ -356,7 +356,16 @@ async function renderAccount(){
         location.hash="saved";
       }catch(error){document.querySelector("#account-message").textContent=error.message;}
     });
-  }catch(error){app.innerHTML=`<p class="error">${escapeHtml(error.message)}</p>`;}
+  }catch(error){
+    const offline=error?.status===503||error?.message?.includes("ไม่สามารถติดต่อระบบบัญชีได้");
+    if(offline){
+      app.innerHTML=pageHeading("บัญชีผู้ใช้","โหมดออฟไลน์")+
+        '<div class="notice">หน้า Public นี้ยังไม่ได้เปิดระบบบัญชีออนไลน์ จึงใช้การบันทึกงานไว้ในเบราว์เซอร์เครื่องนี้ได้</div>'+
+        '<p><a class="button" href="#saved">เปิดรายการที่บันทึกในเครื่อง</a></p>';
+      return;
+    }
+    app.innerHTML=`<p class="error">${escapeHtml(error.message)}</p>`;
+  }
 }
 const dataPages=[
   ["cable-types","ชนิดสาย","cable_types",["name","spec","insulation"]],
