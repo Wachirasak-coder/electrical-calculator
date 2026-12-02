@@ -205,7 +205,7 @@ function resultHtml(id,result,unit="SI") {
 function pageHeading(title,description) { return `<h1>${title}</h1><p class="lede">${description}</p>`; }
 function cards() { return `<div class="grid">${tools.map(item=>`<a class="card" href="#${item.id}"><h3>${item.title}</h3><p>${item.summary}</p></a>`).join("")}</div>`; }
 function renderHome() {
-  app.innerHTML=`<section class="hero"><h1>PTT Electrical Tools</h1>
+  app.innerHTML=`<section class="hero"><h1>PTTEP Electrical Tools</h1>
     <p>เลือกสาย เบรกเกอร์ และตรวจแรงดันตก พร้อมค่าปรับและหมายเลขตารางที่ใช้</p>
     <a href="#calculators">เริ่มคำนวณ</a></section>
     <div class="section-head"><h2>เครื่องคำนวณ</h2></div>${cards()}
