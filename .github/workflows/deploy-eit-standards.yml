@@ -1,0 +1,36 @@
+name: Deploy EIT standards search
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: eit-standards-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out standards search app
+        uses: actions/checkout@v4
+        with:
+          repository: Wachirasak-coder/EIT-2564-Calculation
+          ref: main
+          path: eit-site
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify and build standards search app
+        working-directory: eit-site
+        run: |
+          npm test
+          npm run build
+      - name: Deploy as a separate Cloudflare Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          workingDirectory: eit-site
+          command: deploy --name eit-2564-standards --compatibility-date 2026-12-04 --assets dist
