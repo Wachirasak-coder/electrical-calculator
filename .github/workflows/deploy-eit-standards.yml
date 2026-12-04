@@ -34,3 +34,11 @@ jobs:
           wranglerVersion: "4"
           workingDirectory: eit-site
           command: deploy --name eit-2564-standards --compatibility-date 2026-12-04 --assets dist
+      - name: Check live standards search
+        env:
+          SITE_URL: https://eit-2564-standards.wachirasak.workers.dev
+        run: |
+          curl --fail-with-body --location --retry 3 --output /tmp/eit-index.html "$SITE_URL/"
+          grep -F 'ค้นมาตรฐานงานไฟฟ้า' /tmp/eit-index.html
+          curl --fail-with-body --location --retry 3 --output /tmp/eit-standard-pages.json "$SITE_URL/data/standard-pages.json"
+          node -e 'const fs = require("node:fs"); const data = JSON.parse(fs.readFileSync("/tmp/eit-standard-pages.json")); if (data.meta.sourcePages !== 378 || data.pages.length < 377) process.exit(1); console.log(`Verified ${data.pages.length} searchable PDF pages`);'
