@@ -40,5 +40,6 @@ jobs:
         run: |
           curl --fail-with-body --location --retry 3 --output /tmp/eit-index.html "$SITE_URL/"
           grep -F 'ค้นมาตรฐานงานไฟฟ้า' /tmp/eit-index.html
-          curl --fail-with-body --location --retry 3 --output /tmp/eit-standard-pages.json "$SITE_URL/data/standard-pages.json"
-          node -e 'const fs = require("node:fs"); const data = JSON.parse(fs.readFileSync("/tmp/eit-standard-pages.json")); if (data.meta.sourcePages !== 378 || data.pages.length < 377) process.exit(1); console.log(`Verified ${data.pages.length} searchable PDF pages`);'
+          ! grep -Fq 'FULL TEXT SEARCH' /tmp/eit-index.html
+          status=$(curl --silent --show-error --location --output /dev/null --write-out '%{http_code}' "$SITE_URL/data/standard-pages.json")
+          test "$status" = "404"
